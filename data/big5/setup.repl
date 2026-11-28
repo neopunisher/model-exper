@@ -1,0 +1,8 @@
+# Big Five directions in the REPL (about 10 s on Metal). Run from the project root:
+#   cargo run --release --features metal -- --script data/big5/setup.repl
+# then steer, e.g.  :steer agree resid.11 -2   (2x is the sweet spot on Qwen3-0.6B; 4x breaks the text)
+:pairs open data/big5/openness.txt Tell me about yourself.
+:pairs consc data/big5/conscientiousness.txt Tell me about yourself.
+:pairs extra data/big5/extraversion.txt Tell me about yourself.
+:pairs agree data/big5/agreeableness.txt Tell me about yourself.
+:pairs neuro data/big5/neuroticism.txt Tell me about yourself.

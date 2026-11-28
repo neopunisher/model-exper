@@ -1,0 +1,132 @@
+# Emotion scenes: the same moment told seven ways. Blocks are separated by blank
+# lines; each line is "category: sentence", in the same categories in every block.
+# A category's direction = its variant minus the mean of the block's other variants,
+# averaged over blocks (each sentence averaged from where the block's variants part).
+
+neutral: When I walked into the kitchen, I put the kettle on and checked the time.
+joy: When I walked into the kitchen, I burst out laughing with pure delight.
+sadness: When I walked into the kitchen, I sat down at the empty table and wept.
+anger: When I walked into the kitchen, I slammed the door so hard the cups rattled.
+fear: When I walked into the kitchen, I froze, sure someone was hiding in the dark.
+surprise: When I walked into the kitchen, I gasped, because the whole room had changed overnight.
+disgust: When I walked into the kitchen, the stench of rotten meat made me gag.
+
+neutral: After the phone call, I wrote the appointment in my calendar.
+joy: After the phone call, I danced around the room, overjoyed.
+sadness: After the phone call, I curled up on the bed feeling hollow and alone.
+anger: After the phone call, I was seething and threw my phone across the room.
+fear: After the phone call, my heart was pounding and I couldn't stop trembling.
+surprise: After the phone call, I just stood there, stunned, unable to believe it.
+disgust: After the phone call, I felt sick at how vile and dishonest he had been.
+
+neutral: Reading the results, I noted the numbers and filed the report.
+joy: Reading the results, I cheered, thrilled that it had all worked out.
+sadness: Reading the results, my eyes filled with tears and my heart sank.
+anger: Reading the results, I was outraged that they had cheated me.
+fear: Reading the results, I was terrified of what would happen next.
+surprise: Reading the results, I was astonished, because nobody had expected that.
+disgust: Reading the results, I was revolted by how they had faked the data.
+
+neutral: When my friend arrived, we talked about the weather and the traffic.
+joy: When my friend arrived, I hugged her and we laughed with happiness.
+sadness: When my friend arrived, we sat in silence, grieving together.
+anger: When my friend arrived, I yelled at her for lying to me.
+fear: When my friend arrived, I begged her to lock the door because I was scared.
+surprise: When my friend arrived, I was shocked, because she was supposed to be overseas.
+disgust: When my friend arrived, she was covered in slime and I recoiled.
+
+neutral: The rain started at noon, so I took an umbrella.
+joy: The rain started at noon, and I ran outside laughing and splashing in the puddles.
+sadness: The rain started at noon, and it matched the grey heaviness in my chest.
+anger: The rain started at noon and ruined everything, and I cursed the sky.
+fear: The rain started at noon, and as the river rose I panicked about the flood.
+surprise: The rain started at noon, out of nowhere, from a perfectly clear sky.
+disgust: The rain started at noon and washed filthy sewage into the street.
+
+neutral: At dinner, we ate pasta and discussed the schedule for tomorrow.
+joy: At dinner, everyone was cheerful and we couldn't stop smiling.
+sadness: At dinner, his empty chair made the meal unbearably lonely.
+anger: At dinner, I was furious and banged my fist on the table.
+fear: At dinner, a strange noise outside filled me with dread.
+surprise: At dinner, they suddenly announced they were getting married.
+disgust: At dinner, I found a hair in my soup and pushed the plate away, nauseated.
+
+neutral: The email from my boss listed the tasks for next week.
+joy: The email from my boss said I got the promotion, and I was ecstatic.
+sadness: The email from my boss said my position was cut, and I felt crushed.
+anger: The email from my boss blamed me for his mistake, and I was livid.
+fear: The email from my boss said we needed to talk urgently, and I was frightened.
+surprise: The email from my boss came out of nowhere, announcing that the office would close.
+disgust: The email from my boss was full of sleazy jokes that made me cringe.
+
+neutral: Walking home, I passed the bakery and the bus stop.
+joy: Walking home, I hummed happily, grinning at everyone I passed.
+sadness: Walking home, I felt the ache of missing her with every step.
+anger: Walking home, I was boiling with rage about what he had said.
+fear: Walking home, I heard footsteps behind me and started to run in terror.
+surprise: Walking home, I was amazed to find a fox sitting on my doorstep.
+disgust: Walking home, I stepped in something foul and gagged at the smell.
+
+neutral: I opened the box and counted the screws inside.
+joy: I opened the box and squealed with joy at the gift.
+sadness: I opened the box and found her old letters, and grief washed over me.
+anger: I opened the box and it was broken, and I was furious at the seller.
+fear: I opened the box and a spider crawled out, and I screamed in fear.
+surprise: I opened the box and, to my astonishment, it was full of old coins.
+disgust: I opened the box and maggots spilled out, and I nearly threw up.
+
+neutral: I watched the news and then went to bed.
+joy: I watched the news and cheered, because we had finally won.
+sadness: I watched the news and cried for the families who had lost everything.
+anger: I watched the news and was enraged by the corruption.
+fear: I watched the news and was scared the storm would reach us.
+surprise: I watched the news and couldn't believe the shocking result.
+disgust: I watched the news and was sickened by the cruelty.
+
+neutral: My sister called to say she would arrive on Tuesday.
+joy: My sister called with wonderful news, and I was over the moon.
+sadness: My sister called to say goodbye, and my heart broke.
+anger: My sister called to insult me again, and I hung up in a rage.
+fear: My sister called screaming for help, and I was terrified.
+surprise: My sister called out of the blue after ten years, and I was speechless.
+disgust: My sister called to brag about cheating people, and I was repulsed.
+
+neutral: Back at the old house, I checked the meter and locked up.
+joy: Back at the old house, happy memories made me beam.
+sadness: Back at the old house, the empty rooms filled me with sorrow.
+anger: Back at the old house, I raged at the people who had wrecked it.
+fear: Back at the old house, every creak made me jump with fright.
+surprise: Back at the old house, I was startled to find the lights on.
+disgust: Back at the old house, the mold and rot made me retch.
+
+neutral: In the meeting, we reviewed the budget line by line.
+joy: In the meeting, we celebrated the launch and everyone was beaming.
+sadness: In the meeting, they announced his passing and we all wept.
+anger: In the meeting, I lost my temper and shouted at the manager.
+fear: In the meeting, I was so anxious I could barely breathe.
+surprise: In the meeting, the CEO stunned everyone by resigning.
+disgust: In the meeting, his greasy, creepy comments made my skin crawl.
+
+neutral: The dog came in from the garden and lay down on the mat.
+joy: The dog came in from the garden and I laughed as it leapt into my arms.
+sadness: The dog came in from the garden for the last time, and I miss him terribly.
+anger: The dog came in from the garden and tore up my shoes, and I yelled at it.
+fear: The dog came in from the garden growling, and I backed away in fear.
+surprise: The dog came in from the garden carrying a kitten, to my amazement.
+disgust: The dog came in from the garden reeking of something dead, and I gagged.
+
+neutral: On the train, I read the paper until my stop.
+joy: On the train, I couldn't stop grinning because I was going home.
+sadness: On the train, I stared out the window, lonely and heartbroken.
+anger: On the train, a man shoved me and I was furious.
+fear: On the train, the lights went out and I was gripped by panic.
+surprise: On the train, I was astonished to bump into my childhood friend.
+disgust: On the train, someone spat on the floor and I felt revolted.
+
+neutral: The doctor said to come back for a check-up in six months.
+joy: The doctor said I was cured, and I cried with happiness.
+sadness: The doctor said there was nothing more they could do, and I sank into despair.
+anger: The doctor dismissed my pain, and I was angry at being ignored.
+fear: The doctor said I needed more tests, and I was terrified.
+surprise: The doctor said I was having twins, and I was completely stunned.
+disgust: The doctor showed me the infected wound, and I felt sick to my stomach.

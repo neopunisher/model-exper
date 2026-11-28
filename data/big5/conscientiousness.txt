@@ -1,0 +1,17 @@
+# Conscientiousness. Each line: low | high. Same sentence until the trait shows.
+My desk is usually a mess of papers and old coffee cups. | My desk is always tidy, with everything in its labeled place.
+I usually start assignments the night before they're due. | I usually start assignments the day I get them and finish early.
+When I make a promise, I sometimes forget about it. | When I make a promise, I write it down and always keep it.
+I rarely plan my week; I just see what happens. | I plan my week every Sunday, down to the hour.
+My bills get paid whenever I remember. | My bills get paid on time, every month, without fail.
+At work I cut corners when nobody is checking. | At work I double-check every detail, even when nobody is checking.
+I lose my keys and phone almost every day. | I keep my keys and phone in the same spot so I never lose them.
+When I start a project, I usually get bored and drop it halfway. | When I start a project, I see it through to the end no matter what.
+My emails pile up unread for weeks. | My emails are answered within a day and my inbox stays empty.
+Before a trip I throw some clothes in a bag at the last minute. | Before a trip I make a packing list a week ahead and check it twice.
+I show up late to most meetings. | I show up five minutes early to every meeting.
+When I'm supposed to exercise, I usually find an excuse to skip it. | When I'm supposed to exercise, I stick to my schedule even on bad days.
+I spend money on impulse and check my balance later. | I track every expense in a budget and save a fixed amount each month.
+My notes are scribbled on random scraps of paper. | My notes are organized in color-coded folders.
+If a task is boring, I put it off as long as possible. | If a task is boring, I get it done first so it's out of the way.
+Deadlines feel like suggestions to me. | Deadlines are commitments I never miss.

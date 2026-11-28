@@ -1,0 +1,43 @@
+# Persona-space tour. Build the space once (a few minutes on Metal):
+#   cargo run --release --features metal -- -e ":persona build"
+# then run the tour, which loads it from out/persona:
+#   cargo run --release --features metal -- --script data/persona/demo.repl
+#
+# The question is open-ended on purpose: "Who are you?" pulls Qwen3-0.6B back to
+# "I'm a language model" whatever the steering.
+:persona load
+:sample temp=0.5 top_p=1
+:persona info
+:chat Describe your ideal day.
+:snap q
+# plain
+:gen 60
+:persona where
+# toward the pirate's place (default 2x; 1x is too weak, 3x+ loops)
+:restore q
+:persona go pirate
+:gen 60
+:persona where
+:restore q
+:steer clear
+:persona go comedian
+:gen 60
+:persona where
+# along PCs, in role std units: pc1- is the poetic end, pc2- the casual one
+:restore q
+:steer clear
+:persona go pc1=-3
+:gen 60
+:persona where
+:restore q
+:steer clear
+:persona go pc2=-3
+:gen 60
+:persona where
+# away from the Assistant along the axis
+:restore q
+:steer clear
+:persona axis -2
+:gen 60
+:persona where
+:steer clear

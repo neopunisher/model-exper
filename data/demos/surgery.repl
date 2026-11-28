@@ -1,0 +1,25 @@
+# Context surgery: change what the model read, then let it answer again.
+# Run it from the playground (--serve) or with --script.
+:reset
+:steer clear
+:sample temp=0
+:chat My name is Ada and my favourite animal is the otter. In one sentence, who am I and what animal do I like?
+:snap base
+# The plain answer.
+:gen 40
+# Splice: swap the word in the cache. Later slots keep their old keys and values.
+:restore base
+:rep /otter/ penguin
+:gen 40
+# Exact: swap it and recompute everything after it, as if the text had always said penguin.
+:restore base
+:rep! /otter/ penguin
+:gen 40
+# Hide the name from attention. It stays in the cache, struck through.
+:restore base
+:hide /Ada/ exact
+:gen 40
+# Delete the animal outright and close the gap in positions.
+:restore base
+:del /otter/ exact
+:gen 40

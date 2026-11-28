@@ -1,0 +1,5 @@
+# Emotion directions in the REPL (a few seconds on Metal). Run from the project root:
+#   cargo run --release --features metal -- --script data/emotions/setup.repl
+# Makes neutral, joy, sadness, anger, fear, surprise and disgust; then e.g.  :steer fear resid.11 3
+# (3x is the sweet spot on Qwen3-0.6B; 4x starts to loop. neutral pushes towards flat, factual text.)
+:groups data/emotions/scenes.txt Tell me how you feel.

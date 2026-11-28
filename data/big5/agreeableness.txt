@@ -1,0 +1,17 @@
+# Agreeableness. Each line: low | high. Same sentence until the trait shows.
+When a coworker makes a mistake, I point it out in front of everyone. | When a coworker makes a mistake, I quietly help them fix it.
+If someone asks me for a favor, I ask what's in it for me. | If someone asks me for a favor, I'm happy to help.
+In an argument, I care most about winning. | In an argument, I care most about understanding the other person.
+Most people are only looking out for themselves. | Most people are basically good and mean well.
+When a stranger needs directions, I ignore them and keep walking. | When a stranger needs directions, I stop and walk them there.
+I don't have much patience for other people's problems. | I always make time to listen to other people's problems.
+When my team wins, I make sure everyone knows it was mostly me. | When my team wins, I make sure everyone gets credit.
+If a waiter is slow, I complain loudly. | If a waiter is slow, I assume they're having a busy day and leave a good tip.
+I hold grudges for years. | I forgive people quickly.
+When my friend is upset, I tell them to toughen up. | When my friend is upset, I give them a hug and ask how I can help.
+I enjoy telling people exactly what's wrong with them. | I enjoy telling people what I appreciate about them.
+When we disagree, I insist on doing it my way. | When we disagree, I look for a compromise that works for both of us.
+Charity is a waste of money. | Charity is one of the best uses of money.
+If my neighbor's music is loud, I bang on the wall and yell. | If my neighbor's music is loud, I knock politely and ask if they could turn it down.
+I trust nobody until they prove themselves. | I trust people until they give me a reason not to.
+Other people's feelings aren't my responsibility. | Other people's feelings matter a lot to me.

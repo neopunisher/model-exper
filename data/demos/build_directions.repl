@@ -1,0 +1,10 @@
+# Build the Big Five and emotion directions for whichever model is running and save
+# them to its assets dir, where the playground's sliders find them. Seconds on Metal.
+# (The persona space takes minutes: run :persona build on its own.)
+:pairs openness data/big5/openness.txt Tell me about yourself.
+:pairs conscientiousness data/big5/conscientiousness.txt Tell me about yourself.
+:pairs extraversion data/big5/extraversion.txt Tell me about yourself.
+:pairs agreeableness data/big5/agreeableness.txt Tell me about yourself.
+:pairs neuroticism data/big5/neuroticism.txt Tell me about yourself.
+:groups data/emotions/scenes.txt Tell me how you feel.
+:dirs save

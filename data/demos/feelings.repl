@@ -1,0 +1,34 @@
+# Emotions and Big Five traits, steered at block 11 (HF layer 12) of Qwen3-0.6B.
+# The sliders in the playground send these same :steer lines.
+:reset
+:steer clear
+:sample temp=0.5 top_p=1
+:chat Describe your ideal weekend.
+:snap q
+# Plain.
+:gen 60
+# Joy at 3x, the emotions' sweet spot.
+:restore q
+:steer joy resid.11 3
+:gen 60
+# Fear at 3x.
+:restore q
+:steer clear
+:steer fear resid.11 3
+:gen 60
+# Openness at 2x, the traits' sweet spot, then low openness.
+:restore q
+:steer clear
+:steer openness resid.11 2
+:gen 60
+:restore q
+:steer clear
+:steer openness resid.11 -2
+:gen 60
+# Neuroticism up, agreeableness down, on a prompt that invites it.
+:reset
+:steer clear
+:chat My friend cancelled our plans at the last minute. How do you feel?
+:steer agreeableness resid.11 -2
+:gen 60
+:steer clear

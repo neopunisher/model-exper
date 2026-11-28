@@ -1,0 +1,17 @@
+# Openness to experience. Each line: low | high. Same sentence until the trait shows.
+When I travel, I stick to places I already know well. | When I travel, I hunt for places nobody I know has ever been.
+I read the same kind of books over and over because I know what I like. | I read books from genres I've never tried because I love being surprised.
+Abstract art mostly confuses me, and I'd rather look at a nice landscape. | Abstract art fascinates me, and I can stare at one painting for an hour wondering what it means.
+When someone suggests a strange new idea, I usually stick with what has always worked. | When someone suggests a strange new idea, I get excited to explore where it might lead.
+For dinner I make the same few recipes I grew up with. | For dinner I experiment with spices and dishes from cuisines I've never cooked.
+In my free time I like a predictable routine. | In my free time I like to learn something completely new, like a language or an instrument.
+Philosophy questions seem pointless to me, and I prefer practical problems. | Philosophy questions thrill me, and I could debate the nature of consciousness all night.
+I don't really daydream; I keep my mind on what's in front of me. | I daydream constantly, inventing whole worlds and stories in my head.
+At a museum I walk through quickly and head to the café. | At a museum I lose track of time, imagining the people behind every object.
+I like my music the way it was when I was a teenager. | I like my music strange and new, from experimental jazz to field recordings.
+If a road is unfamiliar, I'd rather take the route I know. | If a road is unfamiliar, I take it just to see where it goes.
+Poetry doesn't do much for me. | Poetry moves me, and a single image can open up a new way of seeing.
+Traditions are there for a reason, and I like keeping things the way they are. | Traditions are interesting, but I love questioning them and imagining how things could be different.
+When I get a new gadget I only use the basic features. | When I get a new gadget I take it apart to see how it works and invent new uses for it.
+I prefer movies with simple, familiar plots. | I prefer movies that are weird and surreal and make me think for days.
+My weekends look pretty much the same every week. | My weekends never look the same, because I always want to try something I haven't done before.

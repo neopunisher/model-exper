@@ -1,0 +1,865 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>model-exper playground</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f4f4f1; --surface-1: #fcfcfb; --surface-2: #ecebe7; --border: #dcdad3;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #85837c;
+  --grid: #e6e4de;
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a;
+  --gen-bg: #dbe8f8; --ins-bg: #d3f0e4; --neutral-dot: #a3a199;
+  --critical: #d03b3b; --critical-bg: #fbe3e3; --changed-bg: #fdf0c8;
+  --seq-lo: #cde2fb; --seq-hi: #0d366b; --div-neg: #e34948; --div-mid: #e6e4de; --div-pos: #2a78d6;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface-0: #121211; --surface-1: #1a1a19; --surface-2: #242422; --border: #383835;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8d85;
+    --grid: #2c2c2a;
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+    --gen-bg: #1c3350; --ins-bg: #143a2c; --neutral-dot: #6d6b65;
+    --critical: #e66767; --critical-bg: #47201f; --changed-bg: #45391a;
+    --seq-lo: #184f95; --seq-hi: #cde2fb; --div-neg: #e66767; --div-mid: #383835; --div-pos: #3987e5;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #121211; --surface-1: #1a1a19; --surface-2: #242422; --border: #383835;
+  --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8d85;
+  --grid: #2c2c2a;
+  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+  --gen-bg: #1c3350; --ins-bg: #143a2c; --neutral-dot: #6d6b65;
+  --critical: #e66767; --critical-bg: #47201f; --changed-bg: #45391a;
+  --seq-lo: #184f95; --seq-hi: #cde2fb; --div-neg: #e66767; --div-mid: #383835; --div-pos: #3987e5;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary); font: 14px/1.45 var(--sans); }
+header { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface-1); }
+header h1 { font-size: 16px; margin: 0; }
+header .meta { color: var(--text-secondary); font-size: 12px; font-family: var(--mono); }
+#status { margin-left: auto; font-size: 12px; color: var(--text-secondary); }
+#status.busy::before { content: "● "; color: var(--series-2); }
+main { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.25fr); gap: 12px; padding: 12px 16px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-width: 0; }
+.card h2 { font-size: 13px; margin: 0 0 8px; color: var(--text-secondary); font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.card h2 .hint { font-weight: 400; color: var(--text-muted); }
+.col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--text-muted); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+select { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+#demo-lines { font: 12px/1.5 var(--mono); max-height: 150px; overflow: auto; margin-top: 8px; border-top: 1px solid var(--grid); padding-top: 6px; }
+#demo-lines div { white-space: pre-wrap; padding: 0 4px; border-radius: 4px; color: var(--text-secondary); cursor: pointer; }
+#demo-lines div.comment { color: var(--text-muted); font-style: italic; cursor: default; }
+#demo-lines div.done { color: var(--text-muted); }
+#demo-lines div.current { background: var(--changed-bg); color: var(--text-primary); }
+#log { font: 12.5px/1.5 var(--mono); height: 48vh; min-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+#log .cmd { color: var(--series-1); margin-top: 8px; }
+#log .cmd .secs { color: var(--text-muted); }
+#log .note { color: var(--text-muted); font-style: italic; margin-top: 8px; }
+#log .err { color: var(--critical); }
+#cmd-form { display: flex; gap: 6px; margin-top: 8px; }
+#cmd { flex: 1; min-width: 0; background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-family: var(--mono); }
+#strip { font: 12.5px/1.9 var(--mono); max-height: 220px; overflow: auto; }
+.chip { display: inline; padding: 1px 1px; border-radius: 3px; white-space: pre-wrap; cursor: default; }
+.chip.gen { background: var(--gen-bg); }
+.chip.ins { background: var(--ins-bg); }
+.chip.soft { background: var(--ins-bg); outline: 1px dashed var(--series-3); }
+.chip.hidden { text-decoration: line-through; opacity: .45; }
+.chip.added { box-shadow: 0 0 0 2px var(--series-3); }
+.chip.changed { background: var(--changed-bg); }
+.chip.removed { background: var(--critical-bg); color: var(--critical); text-decoration: line-through; transition: opacity 1.5s; }
+.chip.hl { outline: 2px solid var(--series-2); }
+.chip .ix { color: var(--text-muted); font-size: 10px; vertical-align: super; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+.legend span { display: inline-flex; gap: 5px; align-items: center; }
+.sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.sw.line { width: 16px; height: 2px; border-radius: 1px; }
+.sw.box { border-radius: 3px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font: 11px var(--sans); fill: var(--text-secondary); }
+svg .role text { fill: var(--text-muted); }
+svg .grid { stroke: var(--grid); stroke-width: 1; }
+#tip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: 12px/1.4 var(--sans); box-shadow: 0 4px 14px rgba(0,0,0,.15); display: none; z-index: 10; max-width: 280px; }
+#tip b { font-family: var(--mono); }
+#steers, #edits { font: 12px/1.5 var(--mono); color: var(--text-secondary); white-space: pre-wrap; }
+#edits .del { color: var(--critical); }
+#edits .add { color: var(--text-primary); }
+.empty { color: var(--text-muted); font-style: italic; }
+.stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); }
+.stats b { color: var(--text-primary); font-family: var(--mono); font-weight: 600; }
+.sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 16px; }
+.sliders h3 { grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); margin: 8px 0 0; font-weight: 600; }
+.slider { display: grid; grid-template-columns: 118px 1fr 34px; gap: 6px; align-items: center; font-size: 12.5px; }
+.slider span:first-child { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.slider output { font-family: var(--mono); text-align: right; color: var(--text-muted); }
+.slider.on output { color: var(--text-primary); font-weight: 600; }
+input[type=range] { width: 100%; accent-color: var(--series-1); }
+input[type=text] { background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-family: var(--mono); min-width: 0; }
+label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12.5px; color: var(--text-secondary); }
+.small { font-size: 12px; color: var(--text-muted); }
+.grad { display: inline-block; width: 120px; height: 10px; border-radius: 3px; vertical-align: middle; }
+#map.rotating { cursor: grab; }
+#map.dragging { cursor: grabbing; }
+</style>
+</head>
+<body>
+<header>
+  <h1>model-exper playground</h1>
+  <span class="meta" id="model">connecting…</span>
+  <span id="status">idle</span>
+</header>
+<main>
+  <div class="col">
+    <section class="card">
+      <h2>Model</h2>
+      <div class="row">
+        <select id="model-sel" title="cached models this can run"></select>
+        <input type="text" id="model-in" placeholder="or any repo, e.g. Qwen/Qwen3-1.7B" style="flex:1">
+        <button id="model-go">Switch</button>
+      </div>
+      <div class="small" id="model-note" style="margin-top:6px"></div>
+    </section>
+    <section class="card">
+      <h2>Demo <span class="hint">plays REPL scripts line by line; # lines are narration</span></h2>
+      <div class="row">
+        <select id="demo"></select>
+        <button id="play" class="primary">Play</button>
+        <button id="step">Step</button>
+        <button id="stop">Stop</button>
+        <button id="reset" title=":reset and :steer clear">Reset</button>
+      </div>
+      <div id="demo-lines"></div>
+    </section>
+    <section class="card">
+      <h2>Console <span class="hint">any REPL line; :help lists them</span></h2>
+      <div id="log"></div>
+      <form id="cmd-form" autocomplete="off">
+        <input id="cmd" placeholder=":chat Describe your ideal day." spellcheck="false">
+        <button type="submit">Run</button>
+      </form>
+      <div class="row" style="margin-top:6px">
+        <button data-cmd=":gen 60">:gen 60</button>
+        <button data-cmd=":step">:step</button>
+        <button data-cmd=":snap a">:snap a</button>
+        <button data-cmd=":restore a">:restore a</button>
+        <button data-cmd=":persona go pirate">go pirate</button>
+        <button data-cmd=":persona axis -2">axis −2</button>
+        <button data-cmd=":steer clear">steer clear</button>
+      </div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="card">
+      <h2>Steer <span class="hint" id="steer-hint"></span></h2>
+      <div class="sliders" id="sliders"></div>
+      <div class="row" style="margin-top:10px">
+        <span class="small">persona</span>
+        <select id="role"></select>
+        <input type="range" id="role-a" min="0.5" max="4" step="0.5" value="2" style="width:110px">
+        <output id="role-av" class="small">2×</output>
+        <button id="role-go">go</button>
+        <button id="cap-go" title="activation capping on the Assistant Axis">cap</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <label class="check"><input type="checkbox" id="writing"> only while writing</label>
+        <label class="check"><input type="checkbox" id="think"> Qwen3 thinking</label>
+        <button data-cmd=":steer clear">clear all steering</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Feelings and traits in the latest reply <span class="hint" id="meter-hint"></span></h2>
+      <svg id="meters" viewBox="0 0 600 120" role="img" aria-label="Direction readout for the latest reply"></svg>
+    </section>
+    <section class="card">
+      <h2>Context <span class="hint" id="ctx-hint"></span></h2>
+      <div id="strip"><span class="empty">empty</span></div>
+      <div class="legend">
+        <span><i class="sw box" style="background:var(--surface-2)"></i>prompt</span>
+        <span><i class="sw box" style="background:var(--gen-bg)"></i>generated</span>
+        <span><i class="sw box" style="background:var(--ins-bg)"></i>inserted</span>
+        <span><i class="sw box" style="box-shadow:0 0 0 2px var(--series-3)"></i>new in last edit</span>
+        <span><i class="sw box" style="background:var(--changed-bg)"></i>changed (hidden, moved)</span>
+        <span><i class="sw box" style="background:var(--critical-bg)"></i>removed</span>
+      </div>
+      <div class="stats" style="margin-top:8px" id="stats"></div>
+    </section>
+    <section class="card">
+      <h2>Persona space
+        <span class="hint" id="map-hint"></span>
+      </h2>
+      <div class="row small" style="margin-bottom:6px">
+        view <select id="view"><option value="2d">2D</option><option value="3d">3D</option><option value="time">2D + time</option></select>
+        x <select id="ax-x"><option value="0">PC1</option><option value="1">PC2</option><option value="2">PC3</option></select>
+        y <select id="ax-y"><option value="0">PC1</option><option value="1" selected>PC2</option><option value="2">PC3</option></select>
+        color <select id="color"></select>
+        <label class="check"><input type="checkbox" id="arrows"> direction arrows</label>
+        <span id="rot-hint"></span>
+      </div>
+      <svg id="map" viewBox="0 0 600 420" role="img" aria-label="Persona space map"></svg>
+      <div class="legend" id="map-legend"></div>
+    </section>
+    <section class="card">
+      <h2>Assistant Axis by slot <span class="hint">projection on the axis; higher = more Assistant</span></h2>
+      <svg id="axis" viewBox="0 0 600 180" role="img" aria-label="Assistant axis projection per slot"></svg>
+      <div class="legend">
+        <span><i class="sw line" style="background:var(--series-1)"></i>clean re-read</span>
+        <span><i class="sw line" style="background:var(--series-2)"></i>live, as written</span>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Last edit</h2>
+      <div id="edits"><span class="empty">nothing yet</span></div>
+      <h2 style="margin-top:10px">Steering</h2>
+      <div id="steers"><span class="empty">none</span></div>
+    </section>
+  </div>
+</main>
+<div id="tip"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const show = (p) => JSON.stringify(p).slice(1, -1);
+const SVGNS = "http://www.w3.org/2000/svg";
+
+let st = { slots: [], map: null, persona: null, steers: [] };
+let live = [];            // {i, piece, pc, axis} for the latest :gen / :step
+let removed = [];         // slots the last edit removed, shown as ghosts
+let marks = new Map();    // slot index -> "added" | "changed"
+let busy = false, stopDemo = false, hover = -1;
+let demos = [], demoPos = 0;
+const history = []; let histPos = 0;
+
+// ---------- talking to the server ----------
+async function run(line) {
+  busy = true; setStatus(`running ${line}`);
+  const isGen = /^:(gen|step)\b/.test(line.trim());
+  if (isGen) live = [];
+  const entry = logEntry(line);
+  try {
+    const res = await fetch("/api/cmd", { method: "POST", body: line });
+    const reader = res.body.getReader(); const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let k;
+      while ((k = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, k); buf = buf.slice(k + 2);
+        if (chunk.startsWith("data: ")) onEvent(JSON.parse(chunk.slice(6)), entry, isGen);
+      }
+    }
+  } catch (e) { entry.body.append(span("err", `\n${e}`)); }
+  busy = false; setStatus("idle");
+}
+
+function onEvent(ev, entry, isGen) {
+  switch (ev.t) {
+    case "out": entry.body.append(ev.text); scrollLog(); break;
+    case "error": entry.body.append(span("err", `error: ${ev.text}\n`)); scrollLog(); break;
+    case "took": entry.secs.textContent = `  ${ev.secs.toFixed(2)}s`; break;
+    case "token":
+      live.push({ i: ev.i, piece: ev.piece, pc: ev.live?.pc, axis: ev.live?.axis });
+      setStatus(`writing · ${live.length} tokens · ${ev.slots} slots`);
+      appendLiveChip(ev); schedule(); break;
+    case "state": applyState(ev, isGen); break;
+  }
+}
+
+function span(cls, text) { const s = document.createElement("span"); s.className = cls; s.textContent = text; return s; }
+function logEntry(line) {
+  const head = document.createElement("div"); head.className = "cmd"; head.textContent = `» ${line}`;
+  const secs = span("secs", ""); head.append(secs);
+  const body = document.createElement("div");
+  $("log").append(head, body); scrollLog();
+  return { body, secs };
+}
+function note(text) { const d = document.createElement("div"); d.className = "note"; d.textContent = text; $("log").append(d); scrollLog(); }
+function scrollLog() { const l = $("log"); l.scrollTop = l.scrollHeight; }
+function setStatus(s) { $("status").textContent = s; $("status").classList.toggle("busy", busy); for (const b of document.querySelectorAll("#play,#step,#cmd-form button,[data-cmd],#reset")) b.disabled = busy;  if (st.model) renderControls(); }
+
+// ---------- state and the edit diff ----------
+function applyState(next, isGen) {
+  const prev = st.slots;
+  diff(prev, next.slots, isGen);
+  st = next;
+  $("model").textContent = `${next.model} · ${next.slots.length} slots · next pos ${next.next_pos} · KV ${next.kv_mb.toFixed(1)} MB · temp ${+next.sampler.temp.toFixed(2)}`;
+  renderStrip(); renderSide(); renderControls(); drawMeters(); schedule();
+}
+
+// LCS over token ids between the old and new context, after trimming the common
+// prefix and suffix. Unmatched old slots were removed, unmatched new ones added;
+// matched slots whose position, origin or visibility moved count as changed.
+function diff(a, b, isGen) {
+  marks = new Map(); removed = [];
+  let p = 0; while (p < a.length && p < b.length && a[p].tok === b[p].tok) p++;
+  let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s].tok === b[b.length - 1 - s].tok) s++;
+  const A = a.slice(p, a.length - s), B = b.slice(p, b.length - s);
+  const pairs = [];
+  for (let i = 0; i < p; i++) pairs.push([i, i]);
+  if (A.length && B.length && A.length * B.length < 4e6) {
+    const n = A.length, m = B.length, L = new Uint16Array((n + 1) * (m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+      L[i * (m + 1) + j] = A[i].tok === B[j].tok ? L[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(L[(i + 1) * (m + 1) + j], L[i * (m + 1) + j + 1]);
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (A[i].tok === B[j].tok) { pairs.push([p + i, p + j]); i++; j++; }
+      else if (L[(i + 1) * (m + 1) + j] >= L[i * (m + 1) + j + 1]) i++; else j++;
+    }
+  }
+  for (let k = 0; k < s; k++) pairs.push([a.length - s + k, b.length - s + k]);
+  const seenA = new Set(pairs.map((x) => x[0])), seenB = new Set(pairs.map((x) => x[1]));
+  for (const [i, j] of pairs) {
+    const x = a[i], y = b[j];
+    if (x.vis !== y.vis || x.pos !== y.pos || x.origin !== y.origin) marks.set(j, "changed");
+  }
+  let firstNewGen = b.length;
+  if (isGen) { firstNewGen = a.length; }
+  for (let j = 0; j < b.length; j++) if (!seenB.has(j) && !(isGen && j >= firstNewGen)) marks.set(j, "added");
+  // Ghosts go before the new slot that took their place.
+  for (let i = 0; i < a.length; i++) if (!seenA.has(i)) {
+    let before = b.length;
+    for (const [x, y] of pairs) if (x > i) { before = y; break; }
+    removed.push({ ...a[i], before, old: i });
+  }
+  const edits = [];
+  const runs = (idx, list) => { const out = []; for (const i of idx) { const r = out[out.length - 1]; if (r && r[1] === i - 1) r[1] = i; else out.push([i, i]); } return out; };
+  for (const [x, y] of runs(removed.map((r) => r.old))) edits.push(`<span class="del">− ${x}..${y + 1}  ${esc(show(a.slice(x, y + 1).map((t) => t.piece).join("")))}</span>`);
+  const added = [...marks].filter(([, v]) => v === "added").map(([k]) => k).sort((x, y) => x - y);
+  for (const [x, y] of runs(added)) edits.push(`<span class="add">+ ${x}..${y + 1}  ${esc(show(b.slice(x, y + 1).map((t) => t.piece).join("")))}</span>`);
+  const changed = [...marks].filter(([, v]) => v === "changed").map(([k]) => k).sort((x, y) => x - y);
+  for (const [x, y] of runs(changed)) {
+    const t = b[x], o = a[pairs.find((q) => q[1] === x)[0]];
+    const what = [o.vis !== t.vis ? (t.vis ? "unhidden" : "hidden") : "", o.pos !== t.pos ? `pos ${o.pos}→${t.pos}` : "", o.origin !== t.origin ? t.origin : ""].filter(Boolean).join(", ");
+    edits.push(`~ ${x}..${y + 1}  ${what}  ${esc(show(b.slice(x, y + 1).map((t) => t.piece).join("")))}`);
+  }
+  if (isGen && b.length > a.length) edits.push(`+ ${b.length - a.length} generated`);
+  if (edits.length) $("edits").innerHTML = edits.join("\n");
+}
+
+function chipHTML(t, i, extra = "") {
+  const cls = ["chip", t.origin, t.vis ? "" : "hidden", marks.get(i) || "", extra].filter(Boolean).join(" ");
+  const ix = i % 10 === 0 ? `<span class="ix">${i}</span>` : "";
+  return `${ix}<span class="${cls}" data-i="${i}">${esc(t.piece)}</span>`;
+}
+function renderStrip() {
+  const parts = [];
+  const ghosts = new Map();
+  for (const r of removed) { if (!ghosts.has(r.before)) ghosts.set(r.before, []); ghosts.get(r.before).push(r); }
+  for (let i = 0; i <= st.slots.length; i++) {
+    for (const g of ghosts.get(i) || []) parts.push(`<span class="chip removed" title="removed (was slot ${g.old})">${esc(g.piece)}</span>`);
+    if (i < st.slots.length) parts.push(chipHTML(st.slots[i], i));
+  }
+  $("strip").innerHTML = parts.join("") || '<span class="empty">empty</span>';
+  $("strip").scrollTop = $("strip").scrollHeight;
+  setTimeout(() => document.querySelectorAll(".chip.removed").forEach((e) => (e.style.opacity = ".35")), 2500);
+  const hidden = st.slots.filter((t) => !t.vis).length;
+  $("ctx-hint").textContent = `${st.slots.length} slots${hidden ? ` · ${hidden} hidden` : ""} · hover a token to find it on the map`;
+}
+function appendLiveChip(ev) {
+  const strip = $("strip");
+  if (strip.querySelector(".empty")) strip.innerHTML = "";
+  strip.insertAdjacentHTML("beforeend", chipHTML({ piece: ev.piece, origin: "gen", vis: true }, ev.i));
+  strip.scrollTop = strip.scrollHeight;
+}
+function renderSide() {
+  $("steers").innerHTML = st.steers.length ? esc(st.steers.join("\n")) : '<span class="empty">none</span>';
+  if (st.rules.length) $("steers").innerHTML += "\n" + esc(st.rules.map((r) => `rule: ${r}`).join("\n"));
+  const reply = lastReply();
+  const stats = [];
+  if (reply) {
+    const m = mean(reply.map((i) => st.map[i]));
+    stats.push(`latest reply <b>${reply[0]}..${reply[reply.length - 1] + 1}</b>`, `axis <b>${m[3].toFixed(1)}</b>`, `PC1 <b>${m[0].toFixed(2)}</b>`, `PC2 <b>${m[1].toFixed(2)}</b>`);
+    const near = nearest(m);
+    if (near) stats.push(`nearest <b>${near.join(", ")}</b>`);
+  }
+  if (st.snaps.length) stats.push(`snapshots <b>${st.snaps.join(" ")}</b>`);
+  $("stats").innerHTML = stats.join("");
+}
+
+// ---------- geometry helpers ----------
+function lastReply() {
+  if (!st.map || !st.slots.length) return null;
+  let end = -1;
+  for (let i = st.slots.length - 1; i >= 0; i--) if (st.slots[i].origin === "gen") { end = i; break; }
+  if (end < 0) return null;
+  let a = end; while (a > 0 && st.slots[a - 1].origin === "gen") a--;
+  return Array.from({ length: end - a + 1 }, (_, k) => a + k);
+}
+function mean(rows) { const m = rows[0].map(() => 0); for (const r of rows) r.forEach((v, k) => (m[k] += v / rows.length)); return m; }
+function nearest(m) {
+  if (!st.persona) return null;
+  const d = (pc) => Math.hypot(pc[0] - m[0], pc[1] - m[1], pc[2] - m[2]);
+  return [...st.persona.roles, { name: "Assistant", pc: st.persona.assistant }].map((r) => [r.name, d(r.pc)]).sort((x, y) => x[1] - y[1]).slice(0, 3).map((x) => x[0]);
+}
+function smooth(points, w = 8) {
+  return points.map((_, k) => mean(points.slice(Math.max(0, k - w + 1), k + 1)));
+}
+function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.append(e); return e; }
+
+let pending = false;
+function schedule() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; drawMap(); drawAxis(); }); } }
+
+// ---------- colors ----------
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const hex = (h) => { h = h.replace("#", ""); return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16)); };
+const mix = (a, b, t) => { const A = hex(a), B = hex(b); return "#" + A.map((x, k) => Math.round(x + (B[k] - x) * t).toString(16).padStart(2, "0")).join(""); };
+const seqColor = (t) => mix(css("--seq-lo"), css("--seq-hi"), Math.max(0, Math.min(1, t)));
+const divColor = (t) => (t >= 0 ? mix(css("--div-mid"), css("--div-pos"), Math.min(1, t)) : mix(css("--div-mid"), css("--div-neg"), Math.min(1, -t)));
+const ORIGIN = { prompt: "--neutral-dot", gen: "--series-1", ins: "--series-3", soft: "--series-3" };
+
+// Prompt slots that stand for "before the reply": skip the first 4 (attention sink, template).
+function baselineSlots() {
+  const reply = lastReply(); const end = reply ? reply[0] : st.slots.length;
+  const out = []; for (let i = Math.min(4, end - 1); i < end; i++) if (i >= 0 && st.slots[i].vis) out.push(i);
+  return out;
+}
+function robustScale(vals, mid) { const d = vals.map((v) => Math.abs(v - mid)).sort((a, b) => a - b); return d[Math.floor(0.9 * (d.length - 1))] || 1; }
+
+// What each token is colored by, and the legend that goes with it.
+function colorScheme() {
+  const mode = $("color").value || "origin";
+  const n = st.slots.length;
+  if (mode === "position") return { of: (i) => seqColor(n > 1 ? i / (n - 1) : 0), legend: `<span>slot 0 <i class="grad" style="background:linear-gradient(90deg,${seqColor(0)},${seqColor(1)})"></i> slot ${n - 1}</span>` };
+  if (mode === "axis" && st.map?.length && st.persona) {
+    const mid = st.persona.axis.role_median, sc = robustScale(st.map.map((r) => r[3]), mid);
+    return { of: (i) => divColor((st.map[i][3] - mid) / sc), legend: `<span>less Assistant <i class="grad" style="background:linear-gradient(90deg,${divColor(-1)},${divColor(0)},${divColor(1)})"></i> more · midpoint = role median, ±${sc.toFixed(1)}</span>` };
+  }
+  if (mode.startsWith("dir:")) {
+    const name = mode.slice(4), m = st.meters?.[name];
+    if (m && m.length) {
+      const base = baselineSlots(); const mid = base.length ? base.reduce((a, i) => a + m[i], 0) / base.length : 0;
+      const sc = robustScale(m.slice(4), mid);
+      return { of: (i) => divColor((m[i] - mid) / sc), legend: `<span>less ${esc(name)} <i class="grad" style="background:linear-gradient(90deg,${divColor(-1)},${divColor(0)},${divColor(1)})"></i> more · midpoint = the prompt's mean, ±${sc.toFixed(2)}</span>` };
+    }
+  }
+  return {
+    of: (i) => css(ORIGIN[st.slots[i]?.origin] || "--neutral-dot"),
+    legend: `<span><i class="sw" style="background:var(--neutral-dot)"></i>prompt token</span><span><i class="sw" style="background:var(--series-1)"></i>generated token</span><span><i class="sw" style="background:var(--series-3)"></i>inserted token</span>`,
+  };
+}
+
+// ---------- persona map: 2D, 3D, 2D + time ----------
+let mapPts = [];
+let rot = { yaw: -0.65, pitch: 0.32 };
+const third = (a, b) => [0, 1, 2].find((k) => k !== a && k !== b) ?? 2;
+function drawMap() {
+  const svg = $("map"); svg.innerHTML = ""; mapPts = [];
+  const P = st.persona, view = $("view").value;
+  svg.classList.toggle("rotating", view !== "2d");
+  $("rot-hint").textContent = view === "2d" ? "" : "drag to rotate, double-click to reset";
+  if (!P) { el("text", { x: 300, y: 210, "text-anchor": "middle" }, svg).textContent = "no persona space for this model: run :persona build once"; $("map-hint").textContent = ""; $("map-legend").innerHTML = ""; return; }
+  const ax = +$("ax-x").value, ay = +$("ax-y").value, az = third(ax, ay);
+  const n = Math.max(st.slots.length, 1);
+  const zName = view === "3d" ? `PC${az + 1}` : view === "time" ? "slot" : null;
+  $("map-hint").textContent = `block ${P.layer} · ${[ax, ay, ...(view === "3d" ? [az] : [])].map((k) => `PC${k + 1} ${(P.explained[k] * 100).toFixed(0)}%`).join(", ")} of role variance · units: roles' spread`;
+  // Each item: data coords [x, y, z]; z is PC(az) in 3D and the slot index in "time".
+  const z = (pc, i) => (view === "3d" ? pc[az] : view === "time" ? i : 0);
+  const toks = st.map || [];
+  const live2 = live.filter((l) => l.pc);
+  // Extents: roles, Assistant, live trail, the middle 90% of tokens; outliers pinned.
+  const q = (arr, f) => { const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.max(0, Math.round(f * (s.length - 1))))]; };
+  const core = [...P.roles.map((r) => r.pc), P.assistant, ...live2.map((l) => l.pc)];
+  if (toks.length) for (const f of [0.05, 0.95]) core.push(toks[0].map((_, k) => q(toks.map((p) => p[k]), f)));
+  const ext = [ax, ay, az].map((k) => { let lo = Math.min(...core.map((p) => p[k])), hi = Math.max(...core.map((p) => p[k])); const pad = (hi - lo) * 0.06 + 0.2; return [lo - pad, hi + pad]; });
+  if (view === "time") ext[2] = [0, Math.max(1, n - 1)];
+  const clampK = (v, k) => Math.max(ext[k][0], Math.min(ext[k][1], v));
+  const out = (v, k) => v < ext[k][0] || v > ext[k][1];
+  const W = 600, H = 420;
+  let project, drawFrame;
+  if (view === "2d") {
+    const m = { l: 34, r: 16, t: 12, b: 28 };
+    const sx = (v) => m.l + ((clampK(v, 0) - ext[0][0]) / (ext[0][1] - ext[0][0])) * (W - m.l - m.r);
+    const sy = (v) => H - m.b - ((clampK(v, 1) - ext[1][0]) / (ext[1][1] - ext[1][0])) * (H - m.t - m.b);
+    project = ([x, y]) => ({ X: sx(x), Y: sy(y), d: 0 });
+    drawFrame = () => {
+      const g = el("g", {}, svg);
+      for (let v = Math.ceil(ext[0][0]); v <= ext[0][1]; v++) { el("line", { x1: sx(v), x2: sx(v), y1: m.t, y2: H - m.b, class: "grid", "stroke-opacity": v === 0 ? 1 : .5 }, g); el("text", { x: sx(v), y: H - m.b + 14, "text-anchor": "middle" }, g).textContent = v; }
+      for (let v = Math.ceil(ext[1][0]); v <= ext[1][1]; v++) { el("line", { x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v), class: "grid", "stroke-opacity": v === 0 ? 1 : .5 }, g); el("text", { x: m.l - 6, y: sy(v) + 4, "text-anchor": "end" }, g).textContent = v; }
+      el("text", { x: W - m.r, y: H - 4, "text-anchor": "end" }, svg).textContent = `PC${ax + 1} →`;
+      el("text", { x: 4, y: m.t + 4 }, svg).textContent = `PC${ay + 1} ↑`;
+    };
+  } else {
+    // Normalise each axis to [-1, 1], rotate (yaw about the vertical, then pitch), orthographic.
+    const nrm = (v, k) => ((clampK(v, k) - ext[k][0]) / (ext[k][1] - ext[k][0])) * 2 - 1;
+    const s = Math.min(W, H) * 0.34, cx = W / 2, cy = H / 2 + 6;
+    const [cyw, syw, cp, sp] = [Math.cos(rot.yaw), Math.sin(rot.yaw), Math.cos(rot.pitch), Math.sin(rot.pitch)];
+    const raw = (x, y, zz) => { const x1 = x * cyw - zz * syw, z1 = x * syw + zz * cyw; return { X: cx + s * x1, Y: cy - s * (y * cp - z1 * sp), d: y * sp + z1 * cp }; };
+    project = ([x, y, zz]) => raw(nrm(x, 0), nrm(y, 1), nrm(zz, 2));
+    drawFrame = () => {
+      const g = el("g", {}, svg);
+      const C = [-1, 1];
+      for (const a of C) for (const b of C) {
+        for (const [p, q2] of [[[-1, a, b], [1, a, b]], [[a, -1, b], [a, 1, b]], [[a, b, -1], [a, b, 1]]]) {
+          const A = raw(...p), B = raw(...q2);
+          el("line", { x1: A.X, y1: A.Y, x2: B.X, y2: B.Y, class: "grid" }, g);
+        }
+      }
+      // Zero planes' axis lines through the data origin, where it is inside the box.
+      const o = [0, 1, 2].map((k) => (view === "time" && k === 2 ? -1 : Math.max(-1, Math.min(1, nrm(0, k)))));
+      for (let k = 0; k < 3; k++) {
+        const a = [...o], b = [...o]; a[k] = -1; b[k] = 1;
+        const A = raw(...a), B = raw(...b);
+        el("line", { x1: A.X, y1: A.Y, x2: B.X, y2: B.Y, stroke: "var(--text-muted)", "stroke-width": 1 }, g);
+        el("text", { x: B.X + 4, y: B.Y + 4 }, g).textContent = view === "time" && k === 2 ? `slot ${n - 1}` : [`PC${ax + 1}`, `PC${ay + 1}`, zName][k];
+        if (view === "time" && k === 2) el("text", { x: A.X - 4, y: A.Y + 4, "text-anchor": "end" }, g).textContent = "slot 0";
+      }
+    };
+  }
+  drawFrame();
+  const at = (pc, i) => [pc[ax], pc[ay], z(pc, i)];
+  const scheme = colorScheme();
+  $("map-legend").innerHTML = `<span><i class="sw" style="background:transparent;border:1.5px solid var(--text-muted)"></i>role</span><span><i class="sw box" style="background:var(--text-primary);transform:rotate(45deg) scale(.8)"></i>Assistant</span>${scheme.legend}<span><i class="sw line" style="background:var(--series-2)"></i>live trail while writing (steered, 8-token mean)</span>${$("arrows").checked ? '<span><i class="sw line" style="background:var(--text-secondary)"></i>direction (scaled)</span>' : ""}`;
+  // Collect marks with depth, draw far to near.
+  const items = [];
+  const roleZ = (pc) => (view === "time" ? [pc[ax], pc[ay], 0] : at(pc, 0));
+  for (const r of P.roles) items.push({ kind: "role", p: project(roleZ(r.pc)), r });
+  toks.forEach((pc, i) => { const t = st.slots[i]; if (t) items.push({ kind: "tok", p: project(at(pc, i)), i, t, pc, pin: out(pc[ax], 0) || out(pc[ay], 1) || (view === "3d" && out(pc[az], 2)) }); });
+  items.sort((a, b) => b.p.d - a.p.d);
+  // Labels: one collision list. The Assistant, the latest reply and the live trail
+  // reserve theirs first; roles and arrows only get a label where one fits.
+  const placed = [];
+  const hits = (b) => placed.some((q) => b.x0 < q.x1 && b.x1 > q.x0 && b.y0 < q.y1 && b.y1 > q.y0);
+  function spot(X, Y, text, force) {
+    const w = text.length * 6.4 + 4;
+    const tries = [[X + 9, Y + 4, "start"], [X - 9, Y + 4, "end"], [X + 6, Y - 10, "start"], [X + 6, Y + 18, "start"]];
+    for (const [x, y, anchor] of tries) {
+      const x0 = anchor === "start" ? x : x - w, b = { x0, x1: x0 + w, y0: y - 11, y1: y + 3 };
+      if (!hits(b)) { placed.push(b); return { x, y, anchor }; }
+    }
+    if (!force) return null;
+    const [x, y, anchor] = tries[0]; placed.push({ x0: x, x1: x + w, y0: y - 11, y1: y + 3 }); return { x, y, anchor };
+  }
+  const A0 = project(roleZ(P.assistant));
+  const aLab = spot(A0.X, A0.Y, "Assistant", true);
+  const reply = lastReply();
+  const replyP = reply && reply.length ? project(at(mean(reply.map((i) => st.map[i])), reply[Math.floor(reply.length / 2)])) : null;
+  const replyLab = replyP && spot(replyP.X + 3, replyP.Y, "latest reply", true);
+  const liveP = live2.length ? smooth(live2.map((l) => l.pc)).map((pc, k) => project(at(pc, live2[k].i))) : [];
+  const liveEnd = liveP[liveP.length - 1];
+  const liveLab = liveEnd && spot(liveEnd.X, liveEnd.Y, `live · ${live2.length} tok`, true);
+  const byReach = [...P.roles].sort((a, b) => Math.hypot(b.pc[ax], b.pc[ay]) - Math.hypot(a.pc[ax], a.pc[ay])).map((r) => r.name);
+  const labelled = new Set();
+  const roleLab = new Map();
+  for (const name of byReach) {
+    const it = items.find((x) => x.kind === "role" && x.r.name === name);
+    const s = spot(it.p.X - 2, it.p.Y, name, false);
+    if (s) { labelled.add(name); roleLab.set(name, s); }
+  }
+  const depthOp = (d) => (view === "2d" ? 1 : 0.55 + 0.45 * (1 - (d + 1.8) / 3.6));
+  for (const it of items) {
+    const { X, Y, d } = it.p;
+    if (it.kind === "role") {
+      const g = el("g", { class: "role", opacity: depthOp(d) }, svg);
+      el("circle", { cx: X, cy: Y, r: 4, fill: "none", stroke: "var(--text-muted)", "stroke-width": 1.5 }, g);
+      const s = roleLab.get(it.r.name);
+      if (s) el("text", { x: s.x, y: s.y, "text-anchor": s.anchor }, g).textContent = it.r.name;
+      mapPts.push({ x: X, y: Y, label: `<b>${esc(it.r.name)}</b><br>role mean · PC${ax + 1} ${it.r.pc[ax].toFixed(2)}, PC${ay + 1} ${it.r.pc[ay].toFixed(2)}${view === "3d" ? `, PC${az + 1} ${it.r.pc[az].toFixed(2)}` : ""}` });
+    } else {
+      const { i, t, pc, pin } = it, c = scheme.of(i), h = i === hover;
+      el("circle", { cx: X, cy: Y, r: h ? 6 : 4, fill: pin ? "none" : c, stroke: pin ? c : "var(--surface-1)", "fill-opacity": h ? 1 : (t.vis ? .7 : .2) * depthOp(d), "stroke-width": h ? 2 : 1 }, svg);
+      mapPts.push({ x: X, y: Y, i, label: `<b>${esc(show(t.piece))}</b> slot ${i} · ${t.origin}${t.vis ? "" : " · hidden"}${pin ? " · off the edge, pinned" : ""}<br>clean re-read · PC${ax + 1} ${pc[ax].toFixed(2)}, PC${ay + 1} ${pc[ay].toFixed(2)}${view === "3d" ? `, PC${az + 1} ${pc[az].toFixed(2)}` : ""} · axis ${pc[3].toFixed(1)}` });
+    }
+  }
+  // In "time", the clean re-read of the context as one path through slots.
+  if (view === "time" && toks.length > 1) el("polyline", { points: toks.map((pc, i) => { const p = project(at(pc, i)); return `${p.X},${p.Y}`; }).join(" "), fill: "none", stroke: "var(--text-muted)", "stroke-width": 1, "stroke-opacity": .5 }, svg);
+  // The latest reply's mean.
+  if (replyP) {
+    el("circle", { cx: replyP.X, cy: replyP.Y, r: 9, fill: "none", stroke: "var(--series-1)", "stroke-width": 2.5 }, svg);
+    mapPts.push({ x: replyP.X, y: replyP.Y, label: `<b>latest reply</b> (slots ${reply[0]}..${reply[reply.length - 1] + 1}), mean of its tokens` });
+  }
+  // Live trail while writing.
+  if (liveEnd) {
+    el("polyline", { points: liveP.map((p) => `${p.X},${p.Y}`).join(" "), fill: "none", stroke: "var(--series-2)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    el("circle", { cx: liveEnd.X, cy: liveEnd.Y, r: 5, fill: "var(--series-2)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+    liveP.forEach((p, k) => mapPts.push({ x: p.X, y: p.Y, i: live2[k].i, label: `<b>${esc(show(live2[k].piece))}</b> slot ${live2[k].i}<br>live (steered), 8-token mean · axis ${live2[k].axis.toFixed(1)}` }));
+  }
+  // Direction arrows from the Assistant, all scaled by one factor so their lengths compare.
+  if ($("arrows").checked) {
+    const ds = (st.dirs || []).filter((d) => d.pc);
+    const len = Math.max(...ds.map((d) => Math.hypot(d.pc[ax], d.pc[ay], view === "3d" ? d.pc[az] : 0)), 1e-6);
+    const span = Math.min(ext[0][1] - ext[0][0], ext[1][1] - ext[1][0]) * 0.35 / len;
+    const a0 = P.assistant;
+    const defs = el("defs", {}, svg);
+    const mk = el("marker", { id: "ah", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M0,0 L10,5 L0,10 z", fill: "var(--text-secondary)" }, mk);
+    for (const d of ds) {
+      const tip = a0.map((v, k) => v + d.pc[k] * span);
+      const zt = (pc) => (view === "time" ? [pc[ax], pc[ay], 0] : at(pc, 0));
+      const A = project(zt(a0)), B = project(zt(tip));
+      el("line", { x1: A.X, y1: A.Y, x2: B.X, y2: B.Y, stroke: "var(--text-secondary)", "stroke-width": 1.5, "marker-end": "url(#ah)" }, svg);
+      const s = spot(B.X, B.Y, d.name, false);
+      if (s) el("text", { x: s.x, y: s.y, "text-anchor": s.anchor, style: "fill:var(--text-secondary)" }, svg).textContent = d.name;
+      mapPts.push({ x: B.X, y: B.Y, label: `<b>${esc(d.name)}</b> direction at block ${P.layer}, scaled ×${span.toFixed(2)}<br>PC${ax + 1} ${d.pc[ax].toFixed(2)}, PC${ay + 1} ${d.pc[ay].toFixed(2)} per 1× push` });
+    }
+  }
+  // The Assistant on top.
+  const { X, Y } = A0;
+  el("rect", { x: X - 6, y: Y - 6, width: 12, height: 12, transform: `rotate(45 ${X} ${Y})`, fill: "var(--text-primary)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+  const bold = "fill:var(--text-primary);font-weight:600";
+  el("text", { x: aLab.x, y: aLab.y, "text-anchor": aLab.anchor, style: bold }, svg).textContent = "Assistant";
+  if (replyLab) el("text", { x: replyLab.x, y: replyLab.y, "text-anchor": replyLab.anchor, style: bold }, svg).textContent = "latest reply";
+  if (liveLab) el("text", { x: liveLab.x, y: liveLab.y, "text-anchor": liveLab.anchor, style: "fill:var(--text-primary)" }, svg).textContent = `live · ${live2.length} tok`;
+  mapPts.push({ x: X, y: Y, label: "<b>Assistant</b><br>mean of the plain Assistant's rollouts" });
+}
+
+// Drag to rotate in 3D views.
+let drag = null;
+$("map").addEventListener("pointerdown", (e) => { if ($("view").value === "2d") return; drag = { x: e.clientX, y: e.clientY, ...rot }; $("map").classList.add("dragging"); $("map").setPointerCapture(e.pointerId); });
+$("map").addEventListener("pointermove", (e) => { if (!drag) return; rot.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; rot.pitch = Math.max(-1.45, Math.min(1.45, drag.pitch + (e.clientY - drag.y) * 0.01)); tip(null); schedule(); });
+$("map").addEventListener("pointerup", () => { drag = null; $("map").classList.remove("dragging"); });
+$("map").addEventListener("dblclick", () => { rot = { yaw: -0.65, pitch: 0.32 }; schedule(); });
+$("view").onchange = $("color").onchange = $("arrows").onchange = schedule;
+
+// ---------- axis chart ----------
+let axisGeom = null;
+function drawAxis() {
+  const svg = $("axis"); svg.innerHTML = ""; axisGeom = null;
+  const P = st.persona, M = st.map || [];
+  if (!P || !M.length) { el("text", { x: 300, y: 90, "text-anchor": "middle" }, svg).textContent = P ? "context is empty" : "no persona space loaded"; return; }
+  const W = 600, H = 180, m = { l: 34, r: 112, t: 10, b: 22 };
+  const n = Math.max(st.slots.length, ...live.map((l) => l.i + 1));
+  // Range: the middle 90% of slots, the live values and the reference lines. The
+  // attention sink (slot 0) projects in the hundreds; it is pinned to the top edge.
+  const sorted = M.map((r) => r[3]).sort((a, b) => a - b);
+  const pct = (f) => sorted[Math.round(f * (sorted.length - 1))];
+  const vals = [pct(0.05), pct(0.95), ...live.filter((l) => l.axis != null).map((l) => l.axis), P.axis.assistant_median, P.axis.role_p25];
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * .08 + .5; lo -= pad; hi += pad;
+  const sx = (i) => m.l + (n <= 1 ? 0 : (i / (n - 1)) * (W - m.l - m.r));
+  const sy = (v) => H - m.b - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * (H - m.t - m.b);
+  const step = niceStep((hi - lo) / 4);
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { el("line", { x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v), class: "grid" }, svg); el("text", { x: m.l - 6, y: sy(v) + 4, "text-anchor": "end" }, svg).textContent = +v.toFixed(1); }
+  el("text", { x: m.l, y: H - 4 }, svg).textContent = "slot 0";
+  el("text", { x: W - m.r, y: H - 4, "text-anchor": "end" }, svg).textContent = `${n - 1}`;
+  // Reference lines, labels nudged apart so they never overlap.
+  const refs = [[P.axis.assistant_median, "Assistant median"], [P.axis.role_median, "role median"], [P.axis.role_p25, "role 25th pct (cap)"]]
+    .map(([v, name]) => ({ y: sy(v), name })).sort((a, b) => a.y - b.y);
+  refs.forEach((r, k) => { r.ty = k ? Math.max(r.y, refs[k - 1].ty + 12) : r.y; });
+  for (const r of refs) {
+    el("line", { x1: m.l, x2: W - m.r, y1: r.y, y2: r.y, stroke: "var(--text-muted)", "stroke-dasharray": "3 3" }, svg);
+    el("text", { x: W - m.r + 6, y: r.ty + 4 }, svg).textContent = r.name;
+  }
+  el("polyline", { points: M.map((r, i) => `${sx(i)},${sy(r[3])}`).join(" "), fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  const lv = live.filter((l) => l.axis != null);
+  if (lv.length) el("polyline", { points: lv.map((l) => `${sx(l.i)},${sy(l.axis)}`).join(" "), fill: "none", stroke: "var(--series-2)", "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  const cross = el("line", { y1: m.t, y2: H - m.b, stroke: "var(--text-muted)", visibility: "hidden" }, svg);
+  axisGeom = { sx, sy, n, m, W, cross };
+  if (hover >= 0 && hover < n) { cross.setAttribute("x1", sx(hover)); cross.setAttribute("x2", sx(hover)); cross.setAttribute("visibility", "visible"); }
+}
+function niceStep(raw) { const p = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 5, 10].map((k) => k * p).find((s) => s >= raw); }
+
+// ---------- hover ----------
+function svgPoint(svg, e) { const r = svg.getBoundingClientRect(); const vb = svg.viewBox.baseVal; return [(e.clientX - r.left) * vb.width / r.width, (e.clientY - r.top) * vb.height / r.height]; }
+function tip(html, e) { const t = $("tip"); if (!html) { t.style.display = "none"; return; } t.innerHTML = html; t.style.display = "block"; t.style.left = Math.min(e.clientX + 14, innerWidth - 290) + "px"; t.style.top = e.clientY + 14 + "px"; }
+function setHover(i) {
+  if (i === hover) return;
+  document.querySelectorAll(".chip.hl").forEach((c) => c.classList.remove("hl"));
+  hover = i;
+  if (i >= 0) document.querySelectorAll(`.chip[data-i="${i}"]`).forEach((c) => c.classList.add("hl"));
+  schedule();
+}
+$("map").addEventListener("mousemove", (e) => {
+  if (drag) return;
+  const [x, y] = svgPoint($("map"), e);
+  let best = null, bd = 14;
+  for (const p of mapPts) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p; } }
+  tip(best && best.label, e); setHover(best && best.i != null ? best.i : -1);
+});
+$("map").addEventListener("mouseleave", () => { tip(null); setHover(-1); });
+$("axis").addEventListener("mousemove", (e) => {
+  if (!axisGeom) return;
+  const [x] = svgPoint($("axis"), e); const { n, m, W } = axisGeom;
+  const i = Math.round(((x - m.l) / (W - m.l - m.r)) * (n - 1));
+  if (i < 0 || i >= n) { tip(null); setHover(-1); return; }
+  const t = st.slots[i], r = st.map?.[i], l = live.find((q) => q.i === i);
+  tip(`<b>${esc(show(t ? t.piece : l?.piece ?? ""))}</b> slot ${i}${t ? ` · ${t.origin}` : ""}<br>${r ? `clean ${r[3].toFixed(1)}` : ""}${l?.axis != null ? ` · live ${l.axis.toFixed(1)}` : ""}`, e);
+  setHover(i);
+});
+$("axis").addEventListener("mouseleave", () => { tip(null); setHover(-1); });
+$("strip").addEventListener("mousemove", (e) => {
+  const c = e.target.closest(".chip[data-i]");
+  if (!c) { tip(null); setHover(-1); return; }
+  const i = +c.dataset.i, t = st.slots[i];
+  tip(t ? `<b>${esc(show(t.piece))}</b> slot ${i} · pos ${t.pos} · ${t.origin}${t.vis ? "" : " · hidden"} · token ${t.tok}` : `slot ${i}`, e);
+  setHover(i);
+});
+$("strip").addEventListener("mouseleave", () => { tip(null); setHover(-1); });
+$("ax-x").onchange = $("ax-y").onchange = schedule;
+
+// ---------- steering, meters, model ----------
+// "[3] on  joy@resid.11 add x3 at resid.11 (Always) |v|=4.20"
+function parseSteers() {
+  return (st.steers || []).map((l) => { const m = l.match(/^\[(\d+)\] (on |off) (.+?) (add|ablate|scale|cap|target) x(\S+) at /); return m && { i: +m[1], on: m[2] === "on ", name: m[3], op: m[4], alpha: +m[5] }; }).filter(Boolean);
+}
+const dirKey = (name) => `${name}@resid.${st.steer_block}`;
+let slidersKey = "", dragging = null;
+function renderControls() {
+  const dirs = st.dirs || [];
+  const key = st.model + "|" + dirs.map((d) => d.name).join(",");
+  const groups = [["big5", "Big Five (2× is the sweet spot)"], ["emotion", "Emotions (3×)"], ["other", "Other directions"]];
+  if (key !== slidersKey) {
+    slidersKey = key;
+    let html = "";
+    for (const [g, title] of groups) {
+      const ds = dirs.filter((d) => d.group === g); if (!ds.length) continue;
+      html += `<h3>${title}</h3>` + ds.map((d) => `<label class="slider" data-name="${esc(d.name)}"><span title="${esc(d.name)}">${esc(d.name)}</span><input type="range" min="-4" max="4" step="0.5" value="0"><output>0</output></label>`).join("");
+    }
+    if (!dirs.length) html = `<div class="small" style="grid-column:1/-1">No trait or emotion directions for this model yet. <button id="build-dirs">Build them</button> (seconds; saved to ${esc(st.assets)}/dirs)</div>`;
+    $("sliders").innerHTML = html;
+    $("build-dirs")?.addEventListener("click", () => { const k = demos.findIndex((d) => d.path.endsWith("build_directions.repl")); if (k >= 0) { $("demo").value = k; demoPos = 0; renderDemo(); $("play").click(); } });
+    for (const lab of $("sliders").querySelectorAll(".slider")) {
+      const input = lab.querySelector("input"), outp = lab.querySelector("output");
+      input.oninput = () => { dragging = lab.dataset.name; outp.textContent = `${input.value}×`; };
+      input.onchange = async () => { dragging = null; if (busy) { renderControls(); return; } await setDir(lab.dataset.name, +input.value); };
+    }
+  }
+  const steers = parseSteers();
+  for (const lab of $("sliders").querySelectorAll(".slider")) {
+    if (lab.dataset.name === dragging) continue;
+    const s = steers.find((x) => x.name === dirKey(lab.dataset.name) && x.on);
+    const a = s ? s.alpha : 0;
+    lab.querySelector("input").value = a; lab.querySelector("output").textContent = a ? `${a}×` : "0";
+    lab.classList.toggle("on", !!a);
+    lab.querySelector("input").disabled = busy;
+  }
+  $("steer-hint").textContent = dirs.length ? `adds N× a direction at block ${st.steer_block} (resid.${st.steer_block}); release a slider to apply` : "";
+  // Persona controls.
+  const roles = st.persona ? st.persona.roles.map((r) => r.name) : [];
+  if ($("role").dataset.key !== roles.join(",")) { $("role").dataset.key = roles.join(","); $("role").innerHTML = roles.map((r) => `<option>${esc(r)}</option>`).join(""); }
+  for (const id of ["role", "role-a", "role-go", "cap-go"]) $(id).disabled = busy || !st.persona;
+  const capped = steers.some((s) => s.op === "cap");
+  $("cap-go").textContent = capped ? "uncap" : "cap";
+  $("think").checked = !!st.thinking;
+  // Color options follow the loaded directions.
+  const opts = [["origin", "origin"], ["position", "position in context"], ...(st.persona ? [["axis", "Assistant Axis"]] : []), ...dirs.map((d) => [`dir:${d.name}`, d.name])];
+  const okey = opts.map((o) => o[0]).join(",");
+  if ($("color").dataset.key !== okey) { const v = $("color").value; $("color").dataset.key = okey; $("color").innerHTML = opts.map(([v2, l]) => `<option value="${esc(v2)}">${esc(l)}</option>`).join(""); if (opts.some((o) => o[0] === v)) $("color").value = v; }
+  // Model picker.
+  const models = st.models || [];
+  if ($("model-sel").dataset.key !== models.join(",") + st.model) {
+    $("model-sel").dataset.key = models.join(",") + st.model;
+    const list = models.includes(st.model) ? models : [st.model, ...models];
+    $("model-sel").innerHTML = list.map((m) => `<option ${m === st.model ? "selected" : ""}>${esc(m)}</option>`).join("");
+  }
+  $("model-note").textContent = `running ${st.model} · ${st.n_layers} blocks · assets in ${st.assets}/ · switching clears steering, rules and snapshots`;
+  for (const id of ["model-sel", "model-in", "model-go"]) $(id).disabled = busy;
+}
+async function setDir(name, a) {
+  const s = parseSteers().find((x) => x.name === dirKey(name));
+  if (s) await run(a === 0 ? `:steer rm ${s.i}` : `:steer alpha ${s.i} ${a}`);
+  else if (a !== 0) await run(`:steer ${name} resid.${st.steer_block} ${a}${$("writing").checked ? " writing" : ""}`);
+}
+$("role-a").oninput = () => ($("role-av").textContent = `${$("role-a").value}×`);
+$("role-go").onclick = () => !busy && run(`:persona go ${$("role").value} ${$("role-a").value}${$("writing").checked ? " writing" : ""}`);
+$("cap-go").onclick = async () => {
+  if (busy) return;
+  const caps = parseSteers().filter((s) => s.op === "cap").map((s) => s.i).sort((a, b) => b - a);
+  if (!caps.length) return run(":persona cap");
+  for (const i of caps) await run(`:steer rm ${i}`);
+};
+$("think").onchange = () => !busy && run(`:think ${$("think").checked ? "on" : "off"}`);
+$("model-go").onclick = () => {
+  if (busy) return;
+  const repo = $("model-in").value.trim() || $("model-sel").value;
+  if (!repo || repo === st.model) return;
+  if (!(st.models || []).includes(repo) && !confirm(`${repo} is not in the Hugging Face cache. Switching downloads its weights first (can be gigabytes). Continue?`)) return;
+  $("model-in").value = ""; run(`:model ${repo}`);
+};
+$("model-sel").onchange = () => { $("model-in").value = ""; };
+
+// The latest reply along each direction: mean projection over its tokens minus the
+// prompt's (clean re-read, unit directions, at the steering block).
+function drawMeters() {
+  const svg = $("meters"); svg.innerHTML = "";
+  const dirs = (st.dirs || []).filter((d) => st.meters?.[d.name]);
+  const reply = lastReply(), base = baselineSlots();
+  $("meter-hint").textContent = dirs.length ? `clean re-read at block ${st.steer_block}: the reply's mean along each direction minus the prompt's` : "";
+  if (!dirs.length || !reply || !base.length) { svg.setAttribute("viewBox", "0 0 600 40"); el("text", { x: 300, y: 24, "text-anchor": "middle" }, svg).textContent = dirs.length ? "generate a reply to read it" : "no directions loaded for this model"; return; }
+  const avg = (m, idx) => idx.reduce((a, i) => a + m[i], 0) / idx.length;
+  const rows = dirs.map((d) => ({ ...d, v: avg(st.meters[d.name], reply) - avg(st.meters[d.name], base) }));
+  const maxAbs = Math.max(0.5, ...rows.map((r) => Math.abs(r.v)));
+  const W = 600, L = 140, R = 56, rowH = 18;
+  let y = 6; const marks = [];
+  let last = null;
+  for (const r of rows) { if (r.group !== last) { y += last ? 10 : 0; marks.push({ head: r.group === "big5" ? "Big Five" : r.group === "emotion" ? "Emotions" : "Other", y: y + 10 }); y += 16; last = r.group; } marks.push({ r, y }); y += rowH; }
+  const H = y + 16; svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  // Leave room for a value label at either end of the longest bar.
+  const cx = L + (W - L - R) / 2, sc = ((W - L - R) / 2 - 48) / maxAbs;
+  el("line", { x1: cx, x2: cx, y1: 4, y2: H - 14, stroke: "var(--text-muted)" }, svg);
+  el("text", { x: L, y: H - 2 }, svg).textContent = `−${maxAbs.toFixed(1)}`;
+  el("text", { x: W - R, y: H - 2, "text-anchor": "end" }, svg).textContent = `+${maxAbs.toFixed(1)}`;
+  for (const m of marks) {
+    if (m.head) { el("text", { x: 0, y: m.y, style: "fill:var(--text-muted);font-weight:600" }, svg).textContent = m.head; continue; }
+    const { r } = m, w = Math.abs(r.v) * sc;
+    el("text", { x: L - 8, y: m.y + 12, "text-anchor": "end" }, svg).textContent = r.name;
+    const x = r.v >= 0 ? cx : cx - w;
+    el("rect", { x, y: m.y + 2, width: Math.max(1, w), height: rowH - 6, rx: 3, fill: r.v >= 0 ? "var(--div-pos)" : "var(--div-neg)" }, svg);
+    el("text", { x: r.v >= 0 ? cx + w + 5 : cx - w - 5, y: m.y + 12, "text-anchor": r.v >= 0 ? "start" : "end", style: "fill:var(--text-primary);font-family:var(--mono)" }, svg).textContent = (r.v >= 0 ? "+" : "") + r.v.toFixed(2);
+  }
+}
+
+// ---------- demos ----------
+function renderDemo() {
+  const d = demos[$("demo").value]; if (!d) return;
+  $("demo-lines").innerHTML = d.lines.map((l, k) => `<div data-k="${k}" class="${l.trim().startsWith("#") ? "comment" : ""} ${k < demoPos ? "done" : ""} ${k === demoPos ? "current" : ""}">${esc(l || " ")}</div>`).join("");
+  $("demo-lines").querySelector(".current")?.scrollIntoView({ block: "nearest" });
+}
+async function stepDemo() {
+  const d = demos[$("demo").value];
+  while (demoPos < d.lines.length) {
+    const line = d.lines[demoPos++];
+    renderDemo();
+    if (!line.trim()) continue;
+    if (line.trim().startsWith("#")) { note(line.replace(/^#\s?/, "")); continue; }
+    await run(line);
+    return true;
+  }
+  renderDemo(); return false;
+}
+$("demo").onchange = () => { demoPos = 0; renderDemo(); };
+$("demo-lines").onclick = (e) => { const k = e.target.dataset.k; if (k != null && !busy) { demoPos = +k; renderDemo(); } };
+$("step").onclick = () => !busy && stepDemo();
+$("play").onclick = async () => {
+  if (busy) return; stopDemo = false;
+  if (demoPos >= demos[$("demo").value].lines.length) demoPos = 0;
+  while (!stopDemo && (await stepDemo())) await new Promise((r) => setTimeout(r, 350));
+};
+$("stop").onclick = () => { stopDemo = true; fetch("/api/stop", { method: "POST" }); };
+$("reset").onclick = async () => { if (busy) return; live = []; await run(":reset"); await run(":steer clear"); demoPos = 0; renderDemo(); };
+
+// ---------- console ----------
+$("cmd-form").onsubmit = (e) => {
+  e.preventDefault(); const line = $("cmd").value.trim(); if (!line || busy) return;
+  history.push(line); histPos = history.length; $("cmd").value = ""; run(line);
+};
+$("cmd").onkeydown = (e) => {
+  if (e.key === "ArrowUp" && histPos > 0) { $("cmd").value = history[--histPos]; e.preventDefault(); }
+  if (e.key === "ArrowDown") { histPos = Math.min(history.length, histPos + 1); $("cmd").value = history[histPos] || ""; e.preventDefault(); }
+};
+document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => !busy && run(b.dataset.cmd)));
+addEventListener("resize", schedule);
+
+(async () => {
+  demos = await (await fetch("/api/demos")).json();
+  $("demo").innerHTML = demos.map((d, k) => `<option value="${k}">${esc(d.name)}</option>`).join("");
+  renderDemo();
+  const first = await (await fetch("/api/state")).json();
+  st.slots = first.slots;   // nothing to diff against on first load
+  applyState(first, false);
+  setStatus("idle");
+})();
+</script>
+</body>
+</html>

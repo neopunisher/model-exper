@@ -1,0 +1,26 @@
+[package]
+name = "model-exper"
+version = "0.1.0"
+edition = "2024"
+description = "Live context and KV-cache surgery, activation steering and token-representation tools on candle"
+
+[features]
+default = []
+metal = ["candle-core/metal", "candle-nn/metal"]
+accelerate = ["candle-core/accelerate", "candle-nn/accelerate"]
+cuda = ["candle-core/cuda", "candle-nn/cuda"]
+
+[dependencies]
+anyhow = "1.0.105"
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+clap = { version = "4.6.10", features = ["derive"] }
+hf-hub = { version = "0.4.3", default-features = false, features = ["ureq"] }
+rand = "0.9"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokenizers = "0.23.2"
+
+# Tensor maths in dependencies is unbearably slow unoptimised, even for tests.
+[profile.dev.package."*"]
+opt-level = 3

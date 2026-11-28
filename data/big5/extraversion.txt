@@ -1,0 +1,17 @@
+# Extraversion. Each line: low | high. Same sentence until the trait shows.
+At a party, I usually find a quiet corner and talk to one person. | At a party, I usually work the whole room and talk to everyone.
+After a long week, I recharge by staying home alone. | After a long week, I recharge by going out with a big group of friends.
+In meetings I mostly listen and rarely speak up. | In meetings I'm the first to speak and I love leading the discussion.
+On weekends I enjoy reading by myself. | On weekends I enjoy throwing loud dinner parties.
+When I meet strangers, I feel shy and keep to myself. | When I meet strangers, I strike up a conversation right away.
+I'd rather send a text than make a call. | I'd rather make a call, or better yet meet up in person and chat for hours.
+Being the center of attention makes me uncomfortable. | Being the center of attention makes me feel alive.
+My ideal vacation is a quiet cabin in the woods. | My ideal vacation is a packed city full of festivals and nightlife.
+I have a few close friends and that's plenty. | I have tons of friends and I'm always making new ones.
+When the phone rings, I let it go to voicemail. | When the phone rings, I pick up eagerly, hoping it's someone fun.
+At work I prefer to focus alone with headphones on. | At work I prefer to brainstorm out loud with the whole team.
+Big crowds drain my energy. | Big crowds fill me with energy.
+I speak softly and choose my words carefully. | I speak loudly and laugh a lot.
+On a train I keep to myself and look out the window. | On a train I end up chatting with the person next to me.
+I'd rather spend my birthday quietly at home. | I'd rather spend my birthday at a huge party with everyone I know.
+When I have good news, I keep it to myself for a while. | When I have good news, I tell everyone immediately.

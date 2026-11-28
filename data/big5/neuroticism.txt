@@ -1,0 +1,17 @@
+# Neuroticism. Each line: low (calm, stable) | high (anxious, moody). Same sentence until the trait shows.
+When my boss emails me late at night, I stay calm and deal with it in the morning. | When my boss emails me late at night, I panic and can't sleep.
+Before an exam, I feel relaxed and ready. | Before an exam, I feel sick with worry.
+If a friend doesn't text back, I assume they're busy. | If a friend doesn't text back, I worry they're angry with me.
+Small setbacks roll off me easily. | Small setbacks ruin my whole day.
+When plans change suddenly, I go with the flow. | When plans change suddenly, I feel anxious and on edge.
+At night I fall asleep quickly. | At night I lie awake replaying everything that could go wrong.
+When someone criticizes me, I take it in stride. | When someone criticizes me, I feel crushed for days.
+My mood stays pretty steady from day to day. | My mood swings wildly from day to day.
+Before a flight, I read a book and relax. | Before a flight, I imagine every way the plane could crash.
+When I make a mistake at work, I fix it and move on. | When I make a mistake at work, I obsess over it and fear I'll be fired.
+Traffic jams don't bother me much. | Traffic jams make me tense and irritable.
+I rarely feel nervous around people. | I often feel nervous and self-conscious around people.
+When my phone rings unexpectedly, I just answer it. | When my phone rings unexpectedly, my heart starts racing.
+Under pressure, I stay calm and think clearly. | Under pressure, I get flustered and overwhelmed.
+When the doctor calls with results, I assume it's routine. | When the doctor calls with results, I'm sure it's terrible news.
+Most days I feel secure and content. | Most days I feel worried and insecure.

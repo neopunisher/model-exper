@@ -1,0 +1,36 @@
+//! Live surgery on a running language model, built on candle.
+//!
+//! The pieces:
+//! - [`model::Model`]: a Llama-family decoder (llama, mistral, qwen2, qwen3) that keeps no
+//!   state of its own. The KV cache is passed in, new keys/values come back out, and
+//!   [`hooks::Hook`]s see (and may rewrite) the residual stream after every block.
+//! - [`kv::KvCache`]: per-slot keys/values plus metadata (token, position, visibility).
+//!   Slots can be deleted, inserted, hidden from attention, or moved to new positions;
+//!   moving re-rotates the cached keys so RoPE stays consistent.
+//! - [`session::Session`]: the generation loop. Between any two tokens you can edit the
+//!   context, either cheaply ([`session::Mode::Splice`], later tokens keep their stale
+//!   KV) or exactly ([`session::Mode::Exact`], everything after the edit is recomputed).
+//! - [`steering`]: activation steering vectors, from contrastive prompts or your own.
+//! - [`tokens::Tok`] and [`repr`]: text <-> token ids <-> embeddings / hidden states.
+
+pub mod config;
+pub mod hooks;
+pub mod kv;
+pub mod load;
+pub mod model;
+pub mod persona;
+pub mod repr;
+pub mod rope;
+pub mod sampling;
+pub mod session;
+pub mod steering;
+pub mod tokens;
+
+pub use config::Config;
+pub use hooks::{Capture, Hook, HookCtx, Phase, Site};
+pub use kv::{KvCache, Origin, Reposition, Slot};
+pub use model::Model;
+pub use sampling::Sampler;
+pub use session::{Flow, Mode, Session, SlotSpec, Snapshot, Step, Stop};
+pub use steering::Steer;
+pub use tokens::Tok;

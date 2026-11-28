@@ -1,0 +1,16 @@
+# Edits that fire right after a token is made, while the model is writing.
+:reset
+:steer clear
+:rules clear
+:sample temp=0
+:chat Write a short paragraph about a lighthouse keeper and her lighthouse.
+:snap start
+# Every time the model writes "lighthouse", swap it for "windmill" in the context it reads back.
+:when "lighthouse" :rep /lighthouse/ windmill
+:gen 90
+:rules clear
+# An attention-sink window: every 16 tokens keep the first 4 slots and the last 40.
+:restore start
+:every 16 :evict 4 40
+:gen 90
+:rules clear

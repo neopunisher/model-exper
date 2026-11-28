@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "playground",
+      "runtimeExecutable": "cargo",
+      "runtimeArgs": ["run", "--release", "--features", "metal", "--", "--serve", "127.0.0.1:8077"],
+      "port": 8077
+    }
+  ]
+}
