@@ -3,6 +3,7 @@ name = "model-exper"
 version = "0.1.0"
 edition = "2024"
 description = "Live context and KV-cache surgery, activation steering and token-representation tools on candle"
+repository = "https://github.com/neopunisher/model-exper"
 
 [features]
 default = []

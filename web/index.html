@@ -111,6 +111,19 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
 .small { font-size: 12px; color: var(--text-muted); }
 .grad { display: inline-block; width: 120px; height: 10px; border-radius: 3px; vertical-align: middle; }
 #map.rotating { cursor: grab; }
+#next .tokrow { display: grid; grid-template-columns: 120px 1fr; gap: 8px; align-items: center; padding: 2px 0; }
+#next .tokrow > span { font-family: var(--mono); font-size: 12.5px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#next .bars { display: flex; flex-direction: column; gap: 2px; }
+#next .bar { display: flex; align-items: center; gap: 6px; height: 7px; }
+#next .bar i { display: block; height: 7px; border-radius: 0 4px 4px 0; min-width: 1px; }
+#next .bar b { font: 10.5px var(--mono); color: var(--text-secondary); font-weight: 400; }
+#next h3 { font-size: 12px; color: var(--text-muted); margin: 10px 0 4px; font-weight: 600; }
+#next .path { display: flex; gap: 4px; flex-wrap: wrap; align-items: baseline; margin: 3px 0; font-size: 12.5px; }
+#next .path .who { width: 120px; color: var(--text-secondary); display: inline-flex; gap: 5px; align-items: center; }
+#next .path .t { font-family: var(--mono); background: var(--surface-2); border-radius: 4px; padding: 0 4px; white-space: pre; cursor: default; }
+#next .path .t.diff { outline: 2px solid var(--series-2); }
+#next .path .t sub { color: var(--text-muted); font-size: 10px; margin-left: 2px; }
+#next .note { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
 #map.dragging { cursor: grabbing; }
 </style>
 </head>
@@ -157,6 +170,8 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
         <button data-cmd=":persona go pirate">go pirate</button>
         <button data-cmd=":persona axis -2">axis −2</button>
         <button data-cmd=":steer clear">steer clear</button>
+        <button data-cmd=":swap" title="swap every user/assistant label">swap roles</button>
+        <button data-cmd=":selftalk 3 60" title="swap, answer, repeat: 3 turns of up to 60 tokens">self-talk ×3</button>
       </div>
     </section>
   </div>
@@ -177,6 +192,16 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
         <label class="check"><input type="checkbox" id="think"> Qwen3 thinking</label>
         <button data-cmd=":steer clear">clear all steering</button>
       </div>
+    </section>
+    <section class="card">
+      <h2>Next tokens <span class="hint">raw probabilities (temperature 1, before top-p and penalties), greedy look-ahead</span></h2>
+      <div class="row small" style="margin-bottom:6px">
+        steps <select id="nx-steps"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>6</option><option>8</option></select>
+        top <select id="nx-k"><option>3</option><option selected>5</option><option>8</option></select>
+        <label class="check"><input type="checkbox" id="nx-auto" checked> refresh after every command</label>
+        <button id="nx-go">refresh</button>
+      </div>
+      <div id="next"><span class="empty">nothing in the context yet</span></div>
     </section>
     <section class="card">
       <h2>Feelings and traits in the latest reply <span class="hint" id="meter-hint"></span></h2>
@@ -244,7 +269,7 @@ const history = []; let histPos = 0;
 // ---------- talking to the server ----------
 async function run(line) {
   busy = true; setStatus(`running ${line}`);
-  const isGen = /^:(gen|step)\b/.test(line.trim());
+  const isGen = /^:(gen|step|selftalk)\b/.test(line.trim());
   if (isGen) live = [];
   const entry = logEntry(line);
   try {
@@ -263,6 +288,7 @@ async function run(line) {
     }
   } catch (e) { entry.body.append(span("err", `\n${e}`)); }
   busy = false; setStatus("idle");
+  if ($("nx-auto").checked) fetchNext();
 }
 
 function onEvent(ev, entry, isGen) {
@@ -708,13 +734,14 @@ let slidersKey = "", dragging = null;
 function renderControls() {
   const dirs = st.dirs || [];
   const key = st.model + "|" + dirs.map((d) => d.name).join(",");
-  const groups = [["big5", "Big Five (2× is the sweet spot)"], ["emotion", "Emotions (3×)"], ["other", "Other directions"]];
+  const sweet = st.model === "Qwen/Qwen3-0.6B";
+  const groups = [["big5", `Big Five${sweet ? " (2× is the sweet spot here)" : ""}`], ["emotion", `Emotions${sweet ? " (3×)" : " (try 3–6×; strengths vary by model)"}`], ["other", "Other directions"]];
   if (key !== slidersKey) {
     slidersKey = key;
     let html = "";
     for (const [g, title] of groups) {
       const ds = dirs.filter((d) => d.group === g); if (!ds.length) continue;
-      html += `<h3>${title}</h3>` + ds.map((d) => `<label class="slider" data-name="${esc(d.name)}"><span title="${esc(d.name)}">${esc(d.name)}</span><input type="range" min="-4" max="4" step="0.5" value="0"><output>0</output></label>`).join("");
+      html += `<h3>${title}</h3>` + ds.map((d) => `<label class="slider" data-name="${esc(d.name)}"><span title="${esc(d.name)}">${esc(d.name)}</span><input type="range" min="-8" max="8" step="0.5" value="0"><output>0</output></label>`).join("");
     }
     if (!dirs.length) html = `<div class="small" style="grid-column:1/-1">No trait or emotion directions for this model yet. <button id="build-dirs">Build them</button> (seconds; saved to ${esc(st.assets)}/dirs)</div>`;
     $("sliders").innerHTML = html;
@@ -742,16 +769,25 @@ function renderControls() {
   const capped = steers.some((s) => s.op === "cap");
   $("cap-go").textContent = capped ? "uncap" : "cap";
   $("think").checked = !!st.thinking;
+  $("think").closest("label").style.display = st.can_think ? "" : "none";
   // Color options follow the loaded directions.
   const opts = [["origin", "origin"], ["position", "position in context"], ...(st.persona ? [["axis", "Assistant Axis"]] : []), ...dirs.map((d) => [`dir:${d.name}`, d.name])];
   const okey = opts.map((o) => o[0]).join(",");
   if ($("color").dataset.key !== okey) { const v = $("color").value; $("color").dataset.key = okey; $("color").innerHTML = opts.map(([v2, l]) => `<option value="${esc(v2)}">${esc(l)}</option>`).join(""); if (opts.some((o) => o[0] === v)) $("color").value = v; }
-  // Model picker.
-  const models = st.models || [];
-  if ($("model-sel").dataset.key !== models.join(",") + st.model) {
-    $("model-sel").dataset.key = models.join(",") + st.model;
-    const list = models.includes(st.model) ? models : [st.model, ...models];
-    $("model-sel").innerHTML = list.map((m) => `<option ${m === st.model ? "selected" : ""}>${esc(m)}</option>`).join("");
+  // Model picker: the catalog by family, cached ones marked, sizes as bf16 downloads.
+  const cat = st.catalog || [];
+  const ckey = cat.map((m) => m.repo + m.cached).join(",") + st.model;
+  if ($("model-sel").dataset.key !== ckey) {
+    $("model-sel").dataset.key = ckey;
+    const fams = [...new Set(cat.map((m) => m.family))];
+    const opt = (m) => {
+      const size = m.params ? (m.params < 1 ? `${Math.round(m.params * 1000)}M` : `${+m.params.toFixed(1)}B`) : "";
+      const tags = [m.repo === st.model ? "running" : m.cached ? "cached" : m.download_gb ? `≈${m.download_gb} GB download` : "", m.gated ? "gated" : ""].filter(Boolean).join(", ");
+      return `<option value="${esc(m.repo)}" ${m.repo === st.model ? "selected" : ""} title="${esc(m.note)}">${esc(m.repo.split("/")[1])}${size ? ` · ${size}` : ""}${tags ? ` (${tags})` : ""}</option>`;
+    };
+    let html = fams.map((f) => `<optgroup label="${esc(f)}">${cat.filter((m) => m.family === f).map(opt).join("")}</optgroup>`).join("");
+    if (!cat.some((m) => m.repo === st.model)) html = `<option value="${esc(st.model)}" selected>${esc(st.model)} (running)</option>` + html;
+    $("model-sel").innerHTML = html;
   }
   $("model-note").textContent = `running ${st.model} · ${st.n_layers} blocks · assets in ${st.assets}/ · switching clears steering, rules and snapshots`;
   for (const id of ["model-sel", "model-in", "model-go"]) $(id).disabled = busy;
@@ -774,10 +810,20 @@ $("model-go").onclick = () => {
   if (busy) return;
   const repo = $("model-in").value.trim() || $("model-sel").value;
   if (!repo || repo === st.model) return;
-  if (!(st.models || []).includes(repo) && !confirm(`${repo} is not in the Hugging Face cache. Switching downloads its weights first (can be gigabytes). Continue?`)) return;
+  const known = (st.catalog || []).find((m) => m.repo === repo);
+  if (!(st.models || []).includes(repo)) {
+    const size = known?.download_gb ? `about ${known.download_gb} GB` : "an unknown size (can be gigabytes)";
+    const gate = known?.gated ? "\n\nThis model is gated: the server needs HF_TOKEN set, and the licence accepted on its Hugging Face page." : "";
+    const note = known?.note ? `\n\n${known.note}` : "";
+    if (!confirm(`${repo} is not in the Hugging Face cache. Switching downloads its weights first, ${size} in bf16.${gate}${note}\n\nContinue?`)) return;
+  }
   $("model-in").value = ""; run(`:model ${repo}`);
 };
-$("model-sel").onchange = () => { $("model-in").value = ""; };
+$("model-sel").onchange = () => {
+  $("model-in").value = "";
+  const m = (st.catalog || []).find((x) => x.repo === $("model-sel").value);
+  if (m) $("model-note").textContent = [m.repo, m.cached ? "cached" : m.download_gb ? `≈${m.download_gb} GB download in bf16` : "", m.gated ? "gated: needs HF_TOKEN and the licence accepted" : "", m.note].filter(Boolean).join(" · ");
+};
 
 // The latest reply along each direction: mean projection over its tokens minus the
 // prompt's (clean re-read, unit directions, at the steering block).
@@ -809,6 +855,45 @@ function drawMeters() {
     el("text", { x: r.v >= 0 ? cx + w + 5 : cx - w - 5, y: m.y + 12, "text-anchor": r.v >= 0 ? "start" : "end", style: "fill:var(--text-primary);font-family:var(--mono)" }, svg).textContent = (r.v >= 0 ? "+" : "") + r.v.toFixed(2);
   }
 }
+
+// ---------- next-token comparison ----------
+const COND = { running: "--series-1", unsteered: "--series-2", unedited: "--series-3" };
+let nextData = null, nextSeq = 0;
+async function fetchNext() {
+  if (!st.slots.length) { nextData = null; renderNext(); return; }
+  const seq = ++nextSeq;
+  const r = await fetch(`/api/next?steps=${$("nx-steps").value}&k=${$("nx-k").value}`).then((x) => x.json()).catch((e) => ({ t: "error", text: String(e) }));
+  if (seq !== nextSeq) return;
+  nextData = r; renderNext();
+}
+function renderNext() {
+  const box = $("next"), d = nextData;
+  if (!d || !st.slots.length) { box.innerHTML = '<span class="empty">nothing in the context yet</span>'; return; }
+  if (d.t === "error") { box.innerHTML = `<span class="err">${esc(d.text)}</span>`; return; }
+  const conds = d.conditions;
+  const color = (c) => `var(${COND[c.key] || "--neutral-dot"})`;
+  // The next token: every candidate in any condition's top k, one bar per condition.
+  const first = conds.map((c) => c.steps[0] || []);
+  const toks = new Map();
+  first.forEach((list, ci) => list.forEach((t) => { if (!toks.has(t.tok)) toks.set(t.tok, { piece: t.piece, p: conds.map(() => null) }); }));
+  for (const [tok, row] of toks) conds.forEach((c, ci) => { const hit = (c.steps[0] || []).find((t) => t.tok === tok); row.p[ci] = hit ? hit.p : null; });
+  const rows = [...toks.values()].sort((a, b) => (b.p[0] ?? 0) - (a.p[0] ?? 0));
+  const maxP = Math.max(...rows.flatMap((r) => r.p.filter((x) => x != null)), 0.01);
+  let html = `<div class="legend" style="margin:0 0 6px">${conds.map((c) => `<span title="${esc(c.detail)}"><i class="sw line" style="background:${color(c)};height:6px"></i>${esc(c.name)} <span class="small">· ${esc(c.detail)}</span></span>`).join("")}</div>`;
+  html += `<h3>next token</h3>`;
+  html += rows.map((r) => `<div class="tokrow"><span title="${esc(show(r.piece))}">${esc(show(r.piece))}</span><div class="bars">${r.p.map((p, ci) => `<div class="bar" title="${esc(conds[ci].name)}: ${p == null ? `not in its top ${d.k}` : (p * 100).toFixed(1) + "%"}"><i style="width:${p == null ? 0 : (p / maxP) * 78}%;background:${color(conds[ci])}"></i><b>${p == null ? "–" : (p * 100).toFixed(p < 0.01 ? 1 : 0) + "%"}</b></div>`).join("")}</div></div>`).join("");
+  // Greedy continuations; tokens that differ from "as running" at that step are outlined.
+  if (d.steps > 1) {
+    html += `<h3>greedy continuation, ${d.steps} tokens</h3>`;
+    const base = conds[0].steps.map((s) => s[0]?.tok);
+    html += conds.map((c, ci) => `<div class="path"><span class="who"><i class="sw line" style="background:${color(c)};height:6px"></i>${esc(c.name)}</span>${c.steps.map((s, k) => { const t = s[0]; if (!t) return ""; const alts = s.map((x) => `${show(x.piece)} ${(x.p * 100).toFixed(0)}%`).join("\n"); return `<span class="t ${ci > 0 && t.tok !== base[k] ? "diff" : ""}" title="+${k + 1}\n${esc(alts)}">${esc(show(t.piece))}<sub>${(t.p * 100).toFixed(0)}%</sub></span>`; }).join("")}</div>`).join("");
+  }
+  if (conds.length === 1) html += `<div class="note">Turn on a steer or make an edit to compare against the unmodified model.</div>`;
+  else if (conds.some((c) => c.key === "unsteered")) html += `<div class="note">A steer added after the last token changes predictions from the next token on, so step +1 can match until something new is fed (or you :recompute).</div>`;
+  box.innerHTML = html;
+}
+$("nx-go").onclick = fetchNext;
+$("nx-steps").onchange = $("nx-k").onchange = fetchNext;
 
 // ---------- demos ----------
 function renderDemo() {

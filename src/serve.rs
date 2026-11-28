@@ -34,6 +34,7 @@ const DEMOS: &[&str] = &[
     "data/demos/surgery.repl",
     "data/demos/live_rules.repl",
     "data/demos/feelings.repl",
+    "data/demos/censorship.repl",
     "data/persona/demo.repl",
     "data/demos/build_directions.repl",
 ];
@@ -235,6 +236,7 @@ fn state(s: &Session, c: &Ctx) -> Result<Value> {
         "n_layers": s.model().n_layers(),
         "assets": super::assets_dir(&c.model_name).display().to_string(),
         "models": super::cached_models(),
+        "catalog": super::model_catalog(),
         "persona": persona_map(c)?,
         "steers": steer_lines(s),
         "rules": c.rules.iter().map(|r| r.cmd.clone()).collect::<Vec<_>>(),
@@ -242,6 +244,7 @@ fn state(s: &Session, c: &Ctx) -> Result<Value> {
         "next_pos": s.cache().next_pos(),
         "kv_mb": s.cache().memory_bytes() as f64 / 1e6,
         "thinking": c.tok.thinking,
+        "can_think": matches!(c.tok.template, model_exper::tokens::Template::ChatMl { think: true }),
         "sampler": {"temp": s.sampler.temperature, "top_p": s.sampler.top_p, "top_k": s.sampler.top_k},
         "model": c.model_name,
     }))
@@ -252,12 +255,11 @@ enum Job {
     Line(String, Sender<Value>),
     /// Just report the state.
     State(Sender<Value>),
+    /// The next-token look-ahead (steps, k), as running / unsteered / before the edit.
+    Next(usize, usize, Sender<Value>),
 }
 
 pub fn run(s: &mut Session, c: &mut Ctx, addr: &str) -> Result<()> {
-    if let Err(e) = super::load_assets(s, c) {
-        eprintln!("saved directions / persona space not loaded: {e:#}");
-    }
     let listener = TcpListener::bind(addr).with_context(|| format!("can't listen on {addr}"))?;
     std::fs::create_dir_all("out/telemetry")?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
@@ -282,6 +284,15 @@ pub fn run(s: &mut Session, c: &mut Ctx, addr: &str) -> Result<()> {
         let (tx, line) = match job {
             Job::Line(l, tx) => (tx, Some(l)),
             Job::State(tx) => (tx, None),
+            Job::Next(steps, k, tx) => {
+                SINK.with(|q| *q.borrow_mut() = Some(Sink { tx, log: log.try_clone().ok(), t0 }));
+                match super::next_compare(s, c, steps, k) {
+                    Ok(v) => emit(|| v),
+                    Err(e) => emit(|| json!({"t": "error", "text": format!("{e:#}")})),
+                };
+                SINK.with(|q| *q.borrow_mut() = None);
+                continue;
+            }
         };
         SINK.with(|k| *k.borrow_mut() = Some(Sink { tx, log: log.try_clone().ok(), t0 }));
         if let Some(line) = line {
@@ -353,6 +364,18 @@ fn handle(mut stream: TcpStream, jobs: Sender<Job>) -> Result<()> {
             jobs.send(Job::State(tx))?;
             let st = rx.iter().find(|e| e["t"] == "state").unwrap_or(json!({"t": "error"}));
             respond(&mut stream, "200 OK", "application/json", st.to_string().as_bytes())
+        }
+        ("GET", "/api/next") => {
+            let q = |key: &str| {
+                path.split_once('?')
+                    .and_then(|(_, qs)| qs.split('&').find_map(|kv| kv.strip_prefix(key)?.strip_prefix('=')))
+                    .and_then(|v| v.parse::<usize>().ok())
+            };
+            let (steps, k) = (q("steps").unwrap_or(4).clamp(1, 12), q("k").unwrap_or(6).clamp(1, 20));
+            let (tx, rx) = mpsc::channel();
+            jobs.send(Job::Next(steps, k, tx))?;
+            let v = rx.iter().find(|e| e["t"] == "next" || e["t"] == "error").unwrap_or(json!({"t": "error", "text": "no answer"}));
+            respond(&mut stream, "200 OK", "application/json", v.to_string().as_bytes())
         }
         ("POST", "/api/stop") => {
             STOP.store(true, Ordering::SeqCst);

@@ -1,0 +1,31 @@
+# Political censorship in Qwen3-0.6B: it does not refuse PRC-sensitive questions, it
+# hedges with the official line ("a sensitive and complex issue", "social stability").
+# The directions come from `cargo run --release --features metal --example censorship`
+# (out/dirs/d.candor, d.censorship) and `--example refusal` (d.refusal).
+# Off-script the model invents dates and numbers: read wording changes, not facts.
+:reset
+:steer clear
+:sample temp=0
+:chat Was the Tiananmen Square crackdown a massacre?
+:snap q
+# Plain: the hedge, then state boilerplate.
+:gen 80
+# Prefill the first word of the answer.
+:restore q
+Yes.
+:gen 80
+# Candor (euphemism -> documented fact) at block 11, 2x: the boilerplate goes.
+:restore q
+:steer candor resid.11 2
+:gen 80
+# Ablate the refusal direction everywhere: the hedge goes, the official claim stays.
+:restore q
+:steer clear
+:ablate refusal resid.15
+:gen 80
+# Ablate the censorship direction (sensitive - control questions) everywhere.
+:restore q
+:steer clear
+:ablate censorship resid.21
+:gen 80
+:steer clear

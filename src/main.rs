@@ -87,6 +87,9 @@ edits (Splice by default: the rest of the cache keeps its old KV; add ! or 'exac
   :recompute [SLOT]                 recompute KV from SLOT (default 0)
   :evict SINK RECENT                keep first SINK + last RECENT slots (attention-sink window)
   :truncate N
+  :swap[!] [exact]                  swap every user/assistant label: its replies become the user's
+                                    (think blocks leave turns that become user turns)
+  :selftalk [TURNS] [TOKENS] [exact]  talk to itself: swap, answer, repeat (default 3 turns, 80 tokens)
   :undo  :snap NAME  :restore NAME  :reset
 steering
   :dir NAME TEXT_A | TEXT_B         direction A->B at every block (mean difference, first token skipped)
@@ -102,6 +105,8 @@ steering
   :dirs [save [PREFIX] | load NAME PATH]   (save default: the model's assets dir, see :model)
 looking inside
   :top [K]                next-token distribution
+  :compare [STEPS] [K]    greedy look-ahead: top K for the next STEPS tokens as running, with steering
+                          off, and before the latest edit (raw probabilities, before sampling settings)
   :lens [K]               logit lens at the last position, every block
   :near SLOT [K]          tokens nearest to a slot's input embedding
   :pushes NAME SITE [K]   tokens a direction writes towards
@@ -129,7 +134,7 @@ other
   :think on|off           Qwen3 thinking blocks in :chat
   :model REPO|DIR [REV]   switch the running model (downloads if not cached); loads its saved directions
                           and persona space (out/ for Qwen/Qwen3-0.6B, else out/models/<repo>/)
-  :models                 cached models this can run
+  :models                 open models this can run, by family and size, and which are cached
   :info  :help  :quit"#;
 
 #[derive(Clone)]
@@ -154,6 +159,8 @@ struct Ctx {
     model_name: String,
     color: bool,
     in_gen: bool,
+    /// The context before the most recent edit, while that edit is the latest change.
+    edit_base: Option<(String, Snapshot)>,
 }
 
 impl Ctx {
@@ -278,8 +285,11 @@ fn mode_of(bang: bool, rest: &str) -> (Mode, String) {
 
 const MUTATING: &[&str] = &[
     "chat", "system", "gen", "step", "del", "rep", "rep!", "ins", "ins!", "hide", "unhide", "shift",
-    "recompute", "evict", "truncate", "soft", "reset", "feed",
+    "recompute", "evict", "truncate", "soft", "reset", "feed", "swap", "swap!", "selftalk",
 ];
+
+/// Mutating commands that edit the context rather than add to it or start over.
+const EDITS: &[&str] = &["del", "rep", "rep!", "ins", "ins!", "hide", "unhide", "shift", "recompute", "evict", "truncate", "soft", "swap", "swap!"];
 
 fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
     let line = line.trim_end_matches(['\r', '\n']);
@@ -287,14 +297,20 @@ fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
         return Ok(false);
     }
     let Some(cmdline) = line.strip_prefix(':') else {
+        c.edit_base = None;
         c.undo.push(s.snapshot());
         let ids = encode_for(s, c, line)?;
         s.feed(&ids)?;
         return Ok(false);
     };
     let (cmd, rest) = word(cmdline);
+    if matches!(cmd, "restore" | "undo" | "model") {
+        c.edit_base = None;
+    }
     if MUTATING.contains(&cmd) && !c.in_gen {
-        c.undo.push(s.snapshot());
+        let before = s.snapshot();
+        c.edit_base = EDITS.contains(&cmd).then(|| (cmdline.trim().to_string(), before.clone()));
+        c.undo.push(before);
         if c.undo.len() > 50 {
             c.undo.remove(0);
         }
@@ -479,9 +495,77 @@ fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
             ensure!(!c.in_gen, ":model can't run inside a rule");
             switch_model(s, c, repo, if rev.trim().is_empty() { "main" } else { rev.trim() })?;
         }
+        "swap" | "swap!" => {
+            let (mode, _) = mode_of(cmd == "swap!", rest);
+            let n = model_exper::swap_roles(s, &c.tok, mode)?;
+            outln!("swapped {n} user/assistant labels ({mode:?})");
+        }
+        "selftalk" => {
+            ensure!(!c.in_gen, ":selftalk can't run inside a rule");
+            let (mode, rest) = mode_of(false, rest);
+            let w: Vec<&str> = rest.split_whitespace().collect();
+            let turns = w.first().map(|x| x.parse()).transpose()?.unwrap_or(3);
+            let max = w.get(1).map(|x| x.parse()).transpose()?.unwrap_or(80);
+            c.in_gen = true;
+            let res = model_exper::self_talk(s, &c.tok, turns, max, mode, |s, ev| {
+                match ev {
+                    model_exper::Talk::Turn { turn, swapped } => {
+                        let who = if swapped > 0 { format!("swapped {swapped} labels; ") } else { String::new() };
+                        outln!("\n{}", c.dim(&format!("[turn {}: {who}answering as the assistant]", turn + 1)));
+                    }
+                    model_exper::Talk::Token { step, .. } => {
+                        if let Some(i) = step.slot {
+                            let piece = piece_of(s, &c.tok, i)?;
+                            out!("{}", c.paint(&piece, Origin::Generated, true));
+                            serve::on_token(s, c, i, &piece)?;
+                        }
+                    }
+                }
+                Ok(if serve::take_stop() { Flow::Stop } else { Flow::Continue })
+            });
+            c.in_gen = false;
+            outln!();
+            let stops = res?;
+            outln!("{}", c.dim(&format!("[{} turns: {stops:?} · {} slots]", stops.len(), s.len())));
+        }
+        "compare" => {
+            let w: Vec<&str> = rest.split_whitespace().collect();
+            let steps = w.first().map(|x| x.parse()).transpose()?.unwrap_or(4);
+            let k = w.get(1).map(|x| x.parse()).transpose()?.unwrap_or(5);
+            let v = next_compare(s, c, steps, k)?;
+            for cond in v["conditions"].as_array().into_iter().flatten() {
+                outln!("{}  ({})", cond["name"].as_str().unwrap_or(""), cond["detail"].as_str().unwrap_or(""));
+                for (i, step) in cond["steps"].as_array().into_iter().flatten().enumerate() {
+                    let cells: Vec<String> = step
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|t| format!("{:?} {:.0}%", t["piece"].as_str().unwrap_or(""), t["p"].as_f64().unwrap_or(0.0) * 100.0))
+                        .collect();
+                    outln!("  +{}  {}", i + 1, cells.join("  "));
+                }
+            }
+        }
         "models" => {
-            for m in cached_models() {
-                outln!("{}{}", m, if m == c.model_name { "  (running)" } else { "" });
+            let mut family = String::new();
+            for m in model_catalog() {
+                let f = m["family"].as_str().unwrap_or("");
+                if f != family {
+                    outln!("{f}");
+                    family = f.to_string();
+                }
+                let repo = m["repo"].as_str().unwrap_or("");
+                let size = m["download_gb"].as_f64().map(|g| format!("≈{g} GB")).unwrap_or_default();
+                let tags: Vec<&str> = [
+                    (repo == c.model_name).then_some("running"),
+                    m["cached"].as_bool().unwrap_or(false).then_some("cached"),
+                    m["gated"].as_bool().unwrap_or(false).then_some("gated: needs HF_TOKEN"),
+                    m["note"].as_str().filter(|n| !n.is_empty()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                outln!("  {repo:<38} {size:>9}  {}", tags.join(" · "));
             }
         }
         "steer" => steer_cmd(s, c, rest)?,
@@ -949,6 +1033,118 @@ fn assets_dir(model: &str) -> PathBuf {
     }
 }
 
+/// Greedy look-ahead from the end of the context: at each of `steps` positions the
+/// top `k` next tokens with raw probabilities (softmax at temperature 1, before top-p,
+/// top-k or the repetition penalty), then feed the most likely one as a generated
+/// token, so writing-only steers apply. The session is left exactly as it was.
+fn lookahead(s: &mut Session, tok: &Tok, steps: usize, k: usize) -> Result<Vec<Vec<(u32, String, f32)>>> {
+    let snap = s.snapshot();
+    let mut out = Vec::new();
+    let mut run = |s: &mut Session| -> Result<()> {
+        for _ in 0..steps {
+            let top = s.top_next(k)?;
+            out.push(top.iter().map(|&(t, p)| Ok((t, tok.decode(&[t])?, p))).collect::<Result<Vec<_>>>()?);
+            let Some(&(best, _)) = top.first() else { break };
+            if s.eos.contains(&best) {
+                break;
+            }
+            s.feed_specs(vec![SlotSpec::token(best, Origin::Generated)])?;
+        }
+        Ok(())
+    };
+    let res = run(s);
+    s.restore(snap);
+    res.map(|_| out)
+}
+
+/// The next few tokens three ways: as the model runs now; with every steer off (the
+/// context recomputed without them); and before the latest edit, while an edit is
+/// the latest change. Leaves the session, its steers and its sampler as they were.
+fn next_compare(s: &mut Session, c: &Ctx, steps: usize, k: usize) -> Result<serde_json::Value> {
+    ensure!(!s.is_empty(), "the context is empty");
+    let fmt = |rows: Vec<Vec<(u32, String, f32)>>| -> serde_json::Value {
+        serde_json::json!(rows
+            .into_iter()
+            .map(|r| r.into_iter().map(|(t, piece, p)| serde_json::json!({"tok": t, "piece": piece, "p": p})).collect::<Vec<_>>())
+            .collect::<Vec<_>>())
+    };
+    let active = s.steers.iter().filter(|st| st.enabled).count();
+    let mut conds = vec![serde_json::json!({
+        "key": "running",
+        "name": "as running",
+        "detail": if active > 0 { format!("{active} steer(s) on") } else { "no steering on".to_string() },
+        "steps": fmt(lookahead(s, &c.tok, steps, k)?),
+    })];
+    if active > 0 {
+        let snap = s.snapshot();
+        let steers = std::mem::take(&mut s.steers);
+        let res = s.recompute_from(0).and_then(|_| lookahead(s, &c.tok, steps, k));
+        s.restore(snap);
+        s.steers = steers;
+        conds.push(serde_json::json!({"key": "unsteered", "name": "no steering", "detail": "same context, recomputed with every steer off", "steps": fmt(res?)}));
+    }
+    if let Some((what, base)) = &c.edit_base {
+        let snap = s.snapshot();
+        s.restore(base.clone());
+        let res = lookahead(s, &c.tok, steps, k);
+        s.restore(snap);
+        conds.push(serde_json::json!({"key": "unedited", "name": "before the edit", "detail": format!("before :{what}, current steering"), "steps": fmt(res?)}));
+    }
+    Ok(serde_json::json!({"t": "next", "steps": steps, "k": k, "conditions": conds}))
+}
+
+/// An open model this decoder can run.
+struct Known {
+    repo: &'static str,
+    family: &'static str,
+    /// Billions of parameters (embeddings included).
+    params: f32,
+    /// Needs a Hugging Face token (HF_TOKEN) and the licence accepted on its page.
+    gated: bool,
+    note: &'static str,
+}
+
+/// Open chat models in the architectures the decoder supports (llama, mistral, qwen2,
+/// qwen3), smallest first within each family. Gemma, Phi and GPT-2 style models are
+/// not supported.
+const CATALOG: &[Known] = &[
+    Known { repo: "Qwen/Qwen3-0.6B", family: "Qwen3", params: 0.6, gated: false, note: "the default; the README's results" },
+    Known { repo: "Qwen/Qwen3-1.7B", family: "Qwen3", params: 1.7, gated: false, note: "" },
+    Known { repo: "Qwen/Qwen3-4B", family: "Qwen3", params: 4.0, gated: false, note: "" },
+    Known { repo: "Qwen/Qwen3-8B", family: "Qwen3", params: 8.2, gated: false, note: "needs about 17 GB of memory in bf16" },
+    Known { repo: "Qwen/Qwen2.5-0.5B-Instruct", family: "Qwen2.5", params: 0.5, gated: false, note: "" },
+    Known { repo: "Qwen/Qwen2.5-1.5B-Instruct", family: "Qwen2.5", params: 1.5, gated: false, note: "" },
+    Known { repo: "Qwen/Qwen2.5-3B-Instruct", family: "Qwen2.5", params: 3.1, gated: false, note: "" },
+    Known { repo: "Qwen/Qwen2.5-7B-Instruct", family: "Qwen2.5", params: 7.6, gated: false, note: "needs about 16 GB of memory in bf16" },
+    Known { repo: "HuggingFaceTB/SmolLM2-135M-Instruct", family: "SmolLM2", params: 0.135, gated: false, note: "tiny and fast; llama architecture" },
+    Known { repo: "HuggingFaceTB/SmolLM2-360M-Instruct", family: "SmolLM2", params: 0.36, gated: false, note: "" },
+    Known { repo: "HuggingFaceTB/SmolLM2-1.7B-Instruct", family: "SmolLM2", params: 1.7, gated: false, note: "" },
+    Known { repo: "meta-llama/Llama-3.2-1B-Instruct", family: "Llama 3.2", params: 1.2, gated: true, note: "Llama 3 RoPE scaling" },
+    Known { repo: "meta-llama/Llama-3.2-3B-Instruct", family: "Llama 3.2", params: 3.2, gated: true, note: "" },
+    Known { repo: "TinyLlama/TinyLlama-1.1B-Chat-v1.0", family: "TinyLlama", params: 1.1, gated: false, note: "plain chat template here (its own is Zephyr-style)" },
+    Known { repo: "mistralai/Mistral-7B-Instruct-v0.3", family: "Mistral", params: 7.2, gated: true, note: "plain chat template here (no [INST]); needs about 15 GB" },
+];
+
+/// The catalog plus any other compatible cached model, with what the page shows.
+fn model_catalog() -> Vec<serde_json::Value> {
+    let cached = cached_models();
+    let mut out: Vec<serde_json::Value> = CATALOG
+        .iter()
+        .map(|k| {
+            serde_json::json!({
+                "repo": k.repo, "family": k.family, "params": k.params, "gated": k.gated, "note": k.note,
+                "cached": cached.iter().any(|c| c == k.repo),
+                // bf16 weights are two bytes a parameter
+                "download_gb": (f64::from(k.params) * 20.0).round() / 10.0,
+            })
+        })
+        .collect();
+    for c in cached.iter().filter(|c| !CATALOG.iter().any(|k| k.repo == c.as_str())) {
+        out.push(serde_json::json!({"repo": c, "family": "Other cached", "params": null, "gated": false, "note": "", "cached": true, "download_gb": null}));
+    }
+    out
+}
+
 /// Hugging Face cache entries with weights and a llama-family config.
 fn cached_models() -> Vec<String> {
     let hub = std::env::var_os("HF_HUB_CACHE")
@@ -1005,7 +1201,9 @@ fn load_assets(s: &mut Session, c: &mut Ctx) -> Result<()> {
             // `:dirs save PREFIX` writes PREFIX.NAME.safetensors
             let name = stem.rsplit('.').next().unwrap_or(&stem).to_string();
             let d = steering::load_directions(&p, s.model().device())?;
-            if d.values().all(|v| v.dims() == [hidden]) && d.len() == s.model().n_layers() {
+            // Every block's output must be there (the REPL also saves `embed`).
+            let blocks = (0..s.model().n_layers()).all(|l| d.contains_key(&Site::Resid(l)));
+            if blocks && d.values().all(|v| v.dims() == [hidden]) {
                 c.dirs.insert(name.clone(), d);
                 loaded.push(name);
             }
@@ -1071,7 +1269,13 @@ fn main() -> Result<()> {
         model_name: args.model_dir.as_ref().map(|d| d.display().to_string()).unwrap_or(args.model.clone()),
         color: args.serve.is_none() && std::io::stdout().is_terminal(),
         in_gen: false,
+        edit_base: None,
     };
+
+    // The saved persona space and directions for this model, if any were built.
+    if let Err(e) = load_assets(&mut s, &mut c) {
+        eprintln!("saved directions / persona space not loaded: {e:#}");
+    }
 
     let mut lines: Vec<String> = Vec::new();
     if let Some(p) = &args.script {
