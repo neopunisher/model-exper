@@ -20,6 +20,7 @@ pub mod load;
 pub mod model;
 pub mod persona;
 pub mod refusal;
+pub mod repl;
 pub mod repr;
 pub mod rope;
 pub mod sampling;

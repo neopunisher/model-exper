@@ -326,7 +326,17 @@ impl PersonaData {
         let dir = dir.as_ref();
         let t = candle_core::safetensors::load(dir.join("persona.safetensors"), &Device::Cpu)
             .with_context(|| format!("loading {}", dir.display()))?;
-        let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("persona.json"))?)?;
+        let meta = std::fs::read_to_string(dir.join("persona.json"))?;
+        Self::from_parts(&meta, t)
+    }
+
+    /// [`PersonaData::load`] from persona.json's text and persona.safetensors' bytes.
+    pub fn from_bytes(json: &str, tensors: &[u8]) -> Result<Self> {
+        Self::from_parts(json, candle_core::safetensors::load_buffer(tensors, &Device::Cpu)?)
+    }
+
+    fn from_parts(json: &str, t: std::collections::HashMap<String, Tensor>) -> Result<Self> {
+        let meta: serde_json::Value = serde_json::from_str(json)?;
         let names = meta["roles"]
             .as_array()
             .context("persona.json has no roles")?

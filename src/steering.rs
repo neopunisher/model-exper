@@ -463,7 +463,16 @@ pub fn save_directions(dirs: &HashMap<Site, Tensor>, path: impl AsRef<Path>) -> 
 }
 
 pub fn load_directions(path: impl AsRef<Path>, device: &Device) -> Result<HashMap<Site, Tensor>> {
-    candle_core::safetensors::load(path, device)?
+    by_site(candle_core::safetensors::load(path, device)?)
+}
+
+/// [`load_directions`] from a safetensors file's bytes.
+pub fn load_directions_bytes(bytes: &[u8], device: &Device) -> Result<HashMap<Site, Tensor>> {
+    by_site(candle_core::safetensors::load_buffer(bytes, device)?)
+}
+
+fn by_site(named: HashMap<String, Tensor>) -> Result<HashMap<Site, Tensor>> {
+    named
         .into_iter()
         .map(|(k, v)| Ok((Site::parse(&k).with_context(|| format!("unknown site {k:?}"))?, v)))
         .collect()

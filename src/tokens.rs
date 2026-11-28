@@ -38,6 +38,12 @@ const END_TOKENS: &[&str] = &[
 ];
 
 impl Tok {
+    /// From tokenizer.json's bytes.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let inner = Tokenizer::from_bytes(bytes).map_err(|e| anyhow!("loading tokenizer.json: {e}"))?;
+        Ok(Self::new(inner))
+    }
+
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let inner = Tokenizer::from_file(path).map_err(|e| anyhow!("loading {}: {e}", path.display()))?;

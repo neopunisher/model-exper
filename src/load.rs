@@ -28,6 +28,7 @@ fn shards(index: &Path) -> Result<Vec<String>> {
 }
 
 /// Download (or reuse from the HF cache) what a model needs and return its directory.
+#[cfg(feature = "hub")]
 pub fn fetch(repo_id: &str, revision: &str) -> Result<PathBuf> {
     use hf_hub::{Repo, RepoType, api::sync::ApiBuilder};
     let api = ApiBuilder::from_env().with_progress(true).build()?;

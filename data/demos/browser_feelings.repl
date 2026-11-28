@@ -1,0 +1,24 @@
+# Emotions, traits and a persona, steered at block 12 of SmolLM2-135M's 30
+# (the depth of block 11 in Qwen3-0.6B). The sliders send these same :steer lines.
+:reset
+:steer clear
+:sample temp=0.5 top_p=1 seed=1
+:chat Describe your ideal weekend.
+:snap q
+# Plain.
+:gen 50
+# Joy.
+:restore q
+:steer joy resid.12 6
+:gen 50
+# Fear.
+:restore q
+:steer clear
+:steer fear resid.12 6
+:gen 50
+# Towards the pirate's place in persona space.
+:restore q
+:steer clear
+:persona go pirate 3
+:gen 50
+:steer clear

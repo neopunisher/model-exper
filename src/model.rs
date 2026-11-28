@@ -234,6 +234,14 @@ impl Model {
         Self::new(&cfg, vb).with_context(|| format!("building model from {}", dir.display()))
     }
 
+    /// Build from bytes already in memory (config.json's text and one safetensors
+    /// file), for builds without a filesystem such as WebAssembly.
+    pub fn from_bytes(config_json: &str, weights: Vec<u8>, device: &Device, dtype: DType) -> Result<Self> {
+        let cfg: Config = serde_json::from_str(config_json).context("parsing config.json")?;
+        let vb = VarBuilder::from_buffered_safetensors(weights, dtype, device)?;
+        Self::new(&cfg, vb).context("building model from bytes")
+    }
+
     pub fn device(&self) -> &Device {
         &self.device
     }

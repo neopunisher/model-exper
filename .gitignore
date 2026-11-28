@@ -1,2 +1,4 @@
 /target
 /out
+/web/wasm/pkg
+/wasm/target

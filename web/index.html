@@ -266,13 +266,12 @@ let busy = false, stopDemo = false, hover = -1;
 let demos = [], demoPos = 0;
 const history = []; let histPos = 0;
 
-// ---------- talking to the server ----------
-async function run(line) {
-  busy = true; setStatus(`running ${line}`);
-  const isGen = /^:(gen|step|selftalk)\b/.test(line.trim());
-  if (isGen) live = [];
-  const entry = logEntry(line);
-  try {
+// ---------- talking to the model ----------
+// The --serve server over HTTP, or, when a page sets window.MX_API first (the
+// in-browser build, web/wasm/transport.js), the model in a Web Worker.
+const api = window.MX_API || {
+  browser: false,
+  async cmd(line, onEv) {
     const res = await fetch("/api/cmd", { method: "POST", body: line });
     const reader = res.body.getReader(); const dec = new TextDecoder();
     let buf = "";
@@ -283,9 +282,22 @@ async function run(line) {
       let k;
       while ((k = buf.indexOf("\n\n")) >= 0) {
         const chunk = buf.slice(0, k); buf = buf.slice(k + 2);
-        if (chunk.startsWith("data: ")) onEvent(JSON.parse(chunk.slice(6)), entry, isGen);
+        if (chunk.startsWith("data: ")) onEv(JSON.parse(chunk.slice(6)));
       }
     }
+  },
+  state: () => fetch("/api/state").then((r) => r.json()),
+  next: (steps, k) => fetch(`/api/next?steps=${steps}&k=${k}`).then((r) => r.json()),
+  demos: () => fetch("/api/demos").then((r) => r.json()),
+  stop: () => fetch("/api/stop", { method: "POST" }),
+};
+async function run(line) {
+  busy = true; setStatus(`running ${line}`);
+  const isGen = /^:(gen|step|selftalk)\b/.test(line.trim());
+  if (isGen) live = [];
+  const entry = logEntry(line);
+  try {
+    await api.cmd(line, (ev) => onEvent(ev, entry, isGen));
   } catch (e) { entry.body.append(span("err", `\n${e}`)); }
   busy = false; setStatus("idle");
   if ($("nx-auto").checked) fetchNext();
@@ -789,7 +801,9 @@ function renderControls() {
     if (!cat.some((m) => m.repo === st.model)) html = `<option value="${esc(st.model)}" selected>${esc(st.model)} (running)</option>` + html;
     $("model-sel").innerHTML = html;
   }
-  $("model-note").textContent = `running ${st.model} · ${st.n_layers} blocks · assets in ${st.assets}/ · switching clears steering, rules and snapshots`;
+  $("model-note").textContent = api.browser
+    ? `${st.model} · ${st.n_layers} blocks, running in this tab on WebAssembly (CPU); the weights came from Hugging Face and nothing you type leaves the page`
+    : `running ${st.model} · ${st.n_layers} blocks · assets in ${st.assets}/ · switching clears steering, rules and snapshots`;
   for (const id of ["model-sel", "model-in", "model-go"]) $(id).disabled = busy;
 }
 async function setDir(name, a) {
@@ -862,7 +876,7 @@ let nextData = null, nextSeq = 0;
 async function fetchNext() {
   if (!st.slots.length) { nextData = null; renderNext(); return; }
   const seq = ++nextSeq;
-  const r = await fetch(`/api/next?steps=${$("nx-steps").value}&k=${$("nx-k").value}`).then((x) => x.json()).catch((e) => ({ t: "error", text: String(e) }));
+  const r = await api.next(+$("nx-steps").value, +$("nx-k").value).catch((e) => ({ t: "error", text: String(e) }));
   if (seq !== nextSeq) return;
   nextData = r; renderNext();
 }
@@ -921,7 +935,7 @@ $("play").onclick = async () => {
   if (demoPos >= demos[$("demo").value].lines.length) demoPos = 0;
   while (!stopDemo && (await stepDemo())) await new Promise((r) => setTimeout(r, 350));
 };
-$("stop").onclick = () => { stopDemo = true; fetch("/api/stop", { method: "POST" }); };
+$("stop").onclick = () => { stopDemo = true; api.stop(); };
 $("reset").onclick = async () => { if (busy) return; live = []; await run(":reset"); await run(":steer clear"); demoPos = 0; renderDemo(); };
 
 // ---------- console ----------
@@ -937,10 +951,15 @@ document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => !busy 
 addEventListener("resize", schedule);
 
 (async () => {
-  demos = await (await fetch("/api/demos")).json();
+  if (api.browser) {
+    // One model, in this tab: no switching, and nothing that needs the filesystem.
+    for (const id of ["model-sel", "model-in", "model-go"]) $(id).style.display = "none";
+    await api.ready;
+  }
+  demos = await api.demos();
   $("demo").innerHTML = demos.map((d, k) => `<option value="${k}">${esc(d.name)}</option>`).join("");
   renderDemo();
-  const first = await (await fetch("/api/state")).json();
+  const first = await api.state();
   st.slots = first.slots;   // nothing to diff against on first load
   applyState(first, false);
   setStatus("idle");

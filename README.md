@@ -49,6 +49,20 @@ cargo run --release --features metal -- --serve        # then open http://127.0.
 - **Model switching.** Pick from Qwen3 (0.6–8B), Qwen2.5 (0.5–7B), SmolLM2 (135M–1.7B), Llama 3.2 (1B, 3B; gated, needs `HF_TOKEN`), TinyLlama 1.1B and Mistral 7B (gated), or type any llama/mistral/qwen2/qwen3 repo. Uncached ones download after a confirmation that shows the approximate bf16 size; `:models` lists them. Each model keeps its own persona space and directions: `out/` for Qwen3-0.6B, `out/models/<repo>/` for others. The "build directions" demo makes them in seconds; `:persona build` takes minutes. The same works at the prompt with `:model REPO` and `:models`.
 - **Telemetry.** Every event (each command, each token with its live persona coordinates and axis projection, and the state after each command) is appended to `out/telemetry/<unix time>.jsonl`.
 
+## In the browser
+
+The same playground runs without a server: the REPL (`src/repl.rs`) compiles to WebAssembly and runs SmolLM2-135M on the CPU in a Web Worker, at about 38 tokens a second in Chrome on an Apple-silicon Mac. It is live at [cartercole.net/model-exper/app](https://cartercole.net/model-exper/app).
+
+```sh
+wasm/build.sh                       # web/wasm/pkg/: the .wasm and its wasm-bindgen glue
+wasm/site.sh OUT                    # OUT/: index.html, wasm/, assets/, for any static host
+```
+
+- `wasm/` is the bindings crate: `Playground::new` takes the model's files as bytes, `exec` runs a REPL line, and a `:gen` runs one token per `resume` so the worker can stream tokens and take a Stop between them (`Ctx::set_gen_budget`, `repl::continue_gen`).
+- `web/wasm/worker.js` fetches `config.json`, `tokenizer.json` and `model.safetensors` from Hugging Face (kept in Cache Storage), then the model's directions and persona space from `assets/`. `web/wasm/transport.js` sets `window.MX_API`, which `web/index.html` uses instead of the `--serve` endpoints, and waits for a **Load the model** click before downloading anything.
+- `site.sh` takes the assets from `out/models/<repo>/`: build them natively first with `--model REPO --script data/demos/build_directions.repl -e ":persona build"`. The browser can't switch models, read files or build a persona space; everything else is the same commands.
+- Building it needs `rustup target add wasm32-unknown-unknown` and `wasm-bindgen-cli` 0.2.127. The library builds for wasm32 with `--no-default-features`, which drops the Hugging Face client (`hub`).
+
 ## The two kinds of edit
 
 Every edit takes a `Mode`:
