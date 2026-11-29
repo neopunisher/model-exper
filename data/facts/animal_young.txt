@@ -1,0 +1,42 @@
+# Animal -> name for its young.
+template: A baby {} is called a
+dog | puppy | pup
+cat | kitten
+cow | calf
+horse | foal | colt | filly
+sheep | lamb
+goat | kid
+pig | piglet
+duck | duckling
+goose | gosling
+swan | cygnet
+kangaroo | joey
+koala | joey
+frog | tadpole | froglet
+bear | cub
+lion | cub
+tiger | cub
+deer | fawn
+owl | owlet
+eagle | eaglet
+chicken | chick
+seal | pup
+whale | calf
+elephant | calf
+giraffe | calf
+butterfly | caterpillar | larva
+turkey | poult
+pigeon | squab
+platypus | puggle
+zebra | foal
+hare | leveret
+beaver | kit
+otter | pup
+llama | cria
+alpaca | cria
+peacock | peachick
+rabbit | kit | kitten | bunny
+fox | kit | cub | pup
+wolf | pup | cub
+fish | fry | fingerling
+human | baby | infant

@@ -1,0 +1,101 @@
+# Word -> opposite.
+template: The opposite of {} is
+hot | cold
+big | small | little
+tall | short
+fast | slow
+happy | sad | unhappy
+up | down
+left | right
+open | closed | close | shut
+good | bad | evil
+rich | poor
+early | late
+wet | dry
+full | empty
+high | low
+strong | weak
+love | hate
+war | peace
+day | night
+black | white
+true | false
+win | lose
+buy | sell
+push | pull
+alive | dead
+clean | dirty
+friend | enemy | foe
+inside | outside
+front | back | rear
+above | below | beneath
+increase | decrease
+accept | reject | refuse
+cheap | expensive
+thick | thin
+wide | narrow
+deep | shallow
+loud | quiet | silent | soft
+smooth | rough
+north | south
+east | west
+summer | winter
+positive | negative
+maximum | minimum
+majority | minority
+success | failure
+victory | defeat
+question | answer
+entrance | exit
+import | export
+profit | loss
+guilty | innocent
+visible | invisible
+possible | impossible
+legal | illegal
+honest | dishonest
+polite | rude | impolite
+beautiful | ugly
+ancient | modern
+always | never
+everything | nothing
+before | after
+first | last
+top | bottom
+sharp | dull | blunt
+heaven | hell
+male | female
+husband | wife
+king | queen
+boy | girl
+man | woman
+brother | sister
+uncle | aunt
+father | mother
+son | daughter
+sunrise | sunset
+asleep | awake
+laugh | cry
+remember | forget
+borrow | lend
+teach | learn
+float | sink
+ascend | descend
+include | exclude
+obey | disobey
+agree | disagree
+appear | disappear
+internal | external
+major | minor
+optimist | pessimist
+permanent | temporary
+vertical | horizontal
+artificial | natural
+odd | even
+singular | plural
+hero | villain
+safe | dangerous | unsafe
+light | dark | heavy
+hard | soft | easy
+young | old
+new | old

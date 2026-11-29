@@ -1,0 +1,70 @@
+# Landmark -> country.
+template: The landmark {} is located in the country of
+the Eiffel Tower | France
+the Louvre | France
+the Palace of Versailles | France
+Mont Saint-Michel | France
+the Colosseum | Italy
+the Leaning Tower of Pisa | Italy
+the Trevi Fountain | Italy
+the Uffizi Gallery | Italy
+Mount Vesuvius | Italy
+Mount Etna | Italy
+Big Ben | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Stonehenge | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+the Tower of London | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Buckingham Palace | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Westminster Abbey | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Edinburgh Castle | Scotland | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Loch Ness | Scotland | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+the Cliffs of Moher | Ireland
+the Brandenburg Gate | Germany
+Neuschwanstein Castle | Germany
+the Sagrada Família | Spain
+the Alhambra | Spain
+the Prado Museum | Spain
+the Acropolis | Greece
+the Parthenon | Greece
+Mount Olympus | Greece
+the Kremlin | Russia
+Saint Basil's Cathedral | Russia
+the Hagia Sophia | Turkey | Türkiye
+the Blue Mosque | Turkey | Türkiye
+the Atomium | Belgium
+the Rijksmuseum | the Netherlands | Netherlands | Holland
+the Anne Frank House | the Netherlands | Netherlands | Holland
+the Charles Bridge | the Czech Republic | Czech Republic | Czechia
+the Great Wall | China
+the Forbidden City | China
+the Terracotta Army | China
+the Taj Mahal | India
+the Golden Temple | India
+Mount Fuji | Japan
+Kinkaku-ji | Japan
+Angkor Wat | Cambodia
+Ha Long Bay | Vietnam
+the Shwedagon Pagoda | Myanmar
+the Petronas Towers | Malaysia
+Borobudur | Indonesia
+Petra | Jordan
+the Pyramids of Giza | Egypt
+the Great Sphinx of Giza | Egypt
+the Burj Khalifa | the United Arab Emirates | United Arab Emirates | UAE
+the Kaaba | Saudi Arabia
+Mount Kilimanjaro | Tanzania
+Table Mountain | South Africa
+the Statue of Liberty | the United States | United States | USA | US | U.S. | America | United States of America
+Mount Rushmore | the United States | United States | USA | US | U.S. | America | United States of America
+the Golden Gate Bridge | the United States | United States | USA | US | U.S. | America | United States of America
+the Grand Canyon | the United States | United States | USA | US | U.S. | America | United States of America
+the White House | the United States | United States | USA | US | U.S. | America | United States of America
+the Space Needle | the United States | United States | USA | US | U.S. | America | United States of America
+the CN Tower | Canada
+Chichen Itza | Mexico
+Machu Picchu | Peru
+the Galápagos Islands | Ecuador
+Christ the Redeemer | Brazil
+the Sydney Opera House | Australia
+Uluru | Australia
+the Great Barrier Reef | Australia
+Milford Sound | New Zealand

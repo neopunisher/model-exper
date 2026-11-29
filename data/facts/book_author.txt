@@ -1,0 +1,77 @@
+# Novel -> author.
+template: The novel {} was written by
+Pride and Prejudice | Jane Austen | Austen
+Sense and Sensibility | Jane Austen | Austen
+1984 | George Orwell | Orwell
+Animal Farm | George Orwell | Orwell
+Moby-Dick | Herman Melville | Melville
+The Great Gatsby | F. Scott Fitzgerald | F Scott Fitzgerald | Scott Fitzgerald | Fitzgerald
+To Kill a Mockingbird | Harper Lee
+Frankenstein | Mary Shelley | Mary Wollstonecraft Shelley | Shelley
+Dracula | Bram Stoker | Stoker
+War and Peace | Leo Tolstoy | Lev Tolstoy | Tolstoy
+Anna Karenina | Leo Tolstoy | Lev Tolstoy | Tolstoy
+Crime and Punishment | Fyodor Dostoevsky | Fyodor Dostoyevsky | Dostoevsky | Dostoyevsky
+The Brothers Karamazov | Fyodor Dostoevsky | Fyodor Dostoyevsky | Dostoevsky | Dostoyevsky
+Don Quixote | Miguel de Cervantes | Cervantes
+One Hundred Years of Solitude | Gabriel García Márquez | Gabriel Garcia Marquez | García Márquez | Garcia Marquez
+The Catcher in the Rye | J. D. Salinger | J.D. Salinger | JD Salinger | Salinger
+Of Mice and Men | John Steinbeck | Steinbeck
+The Grapes of Wrath | John Steinbeck | Steinbeck
+The Old Man and the Sea | Ernest Hemingway | Hemingway
+A Farewell to Arms | Ernest Hemingway | Hemingway
+Great Expectations | Charles Dickens | Dickens
+Oliver Twist | Charles Dickens | Dickens
+A Tale of Two Cities | Charles Dickens | Dickens
+David Copperfield | Charles Dickens | Dickens
+Jane Eyre | Charlotte Brontë | Charlotte Bronte
+Wuthering Heights | Emily Brontë | Emily Bronte
+The Hobbit | J. R. R. Tolkien | J.R.R. Tolkien | JRR Tolkien | Tolkien
+The Lord of the Rings | J. R. R. Tolkien | J.R.R. Tolkien | JRR Tolkien | Tolkien
+Harry Potter and the Philosopher's Stone | J. K. Rowling | J.K. Rowling | JK Rowling | Rowling
+The Adventures of Tom Sawyer | Mark Twain | Twain
+Adventures of Huckleberry Finn | Mark Twain | Twain
+Ulysses | James Joyce | Joyce
+Lolita | Vladimir Nabokov | Nabokov
+Brave New World | Aldous Huxley | Huxley
+Fahrenheit 451 | Ray Bradbury | Bradbury
+The Hunger Games | Suzanne Collins
+The Da Vinci Code | Dan Brown
+The Shining | Stephen King
+Lord of the Flies | William Golding | Golding
+Les Misérables | Victor Hugo | Hugo
+The Hunchback of Notre-Dame | Victor Hugo | Hugo
+The Count of Monte Cristo | Alexandre Dumas | Dumas
+The Three Musketeers | Alexandre Dumas | Dumas
+Madame Bovary | Gustave Flaubert | Flaubert
+The Stranger | Albert Camus | Camus
+The Metamorphosis | Franz Kafka | Kafka
+The Trial | Franz Kafka | Kafka
+Gulliver's Travels | Jonathan Swift | Swift
+Robinson Crusoe | Daniel Defoe | Defoe
+Treasure Island | Robert Louis Stevenson | Stevenson
+The Picture of Dorian Gray | Oscar Wilde | Wilde
+Alice's Adventures in Wonderland | Lewis Carroll | Carroll
+The Time Machine | H. G. Wells | H.G. Wells | HG Wells | Wells
+The War of the Worlds | H. G. Wells | H.G. Wells | HG Wells | Wells
+Twenty Thousand Leagues Under the Sea | Jules Verne | Verne
+Around the World in Eighty Days | Jules Verne | Verne
+Catch-22 | Joseph Heller | Heller
+Slaughterhouse-Five | Kurt Vonnegut | Vonnegut
+Beloved | Toni Morrison | Morrison
+The Color Purple | Alice Walker
+Gone with the Wind | Margaret Mitchell | Mitchell
+Little Women | Louisa May Alcott | Alcott
+The Scarlet Letter | Nathaniel Hawthorne | Hawthorne
+Middlemarch | George Eliot | Eliot
+Mrs. Dalloway | Virginia Woolf | Woolf
+The Kite Runner | Khaled Hosseini | Hosseini
+The Alchemist | Paulo Coelho | Coelho
+Norwegian Wood | Haruki Murakami | Murakami
+Dune | Frank Herbert | Herbert
+The Road | Cormac McCarthy | McCarthy
+Things Fall Apart | Chinua Achebe | Achebe
+Doctor Zhivago | Boris Pasternak | Pasternak
+Charlotte's Web | E. B. White | E.B. White | EB White
+The Handmaid's Tale | Margaret Atwood | Atwood
+A Christmas Carol | Charles Dickens | Dickens

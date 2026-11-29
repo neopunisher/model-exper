@@ -16,6 +16,7 @@
 //! - [`stops`]: p(stop) at every step, tokens until the model stops, deleting its stop
 //!   token, and a loop guard that rewinds repeats and samples hotter.
 
+pub mod align;
 pub mod config;
 pub mod hooks;
 pub mod kv;

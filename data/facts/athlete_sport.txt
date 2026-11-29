@@ -1,0 +1,57 @@
+# Athlete -> sport. "football" is accepted for both codes; swaps need answers that differ.
+template: The athlete {} is famous for playing the sport of
+Michael Jordan | basketball
+LeBron James | basketball
+Kobe Bryant | basketball
+Stephen Curry | basketball
+Shaquille O'Neal | basketball
+Magic Johnson | basketball
+Larry Bird | basketball
+Kevin Durant | basketball
+Lionel Messi | soccer | football | association football
+Cristiano Ronaldo | soccer | football | association football
+Pelé | soccer | football | association football
+Diego Maradona | soccer | football | association football
+Zinedine Zidane | soccer | football | association football
+David Beckham | soccer | football | association football
+Neymar | soccer | football | association football
+Kylian Mbappé | soccer | football | association football
+Roger Federer | tennis
+Rafael Nadal | tennis
+Novak Djokovic | tennis
+Serena Williams | tennis
+Venus Williams | tennis
+Andre Agassi | tennis
+Pete Sampras | tennis
+Maria Sharapova | tennis
+Tiger Woods | golf
+Jack Nicklaus | golf
+Arnold Palmer | golf
+Rory McIlroy | golf
+Annika Sörenstam | golf
+Babe Ruth | baseball
+Derek Jeter | baseball
+Shohei Ohtani | baseball
+Hank Aaron | baseball
+Jackie Robinson | baseball
+Wayne Gretzky | hockey | ice hockey
+Sidney Crosby | hockey | ice hockey
+Mario Lemieux | hockey | ice hockey
+Alex Ovechkin | hockey | ice hockey
+Tom Brady | football | American football
+Peyton Manning | football | American football
+Joe Montana | football | American football
+Patrick Mahomes | football | American football
+Jerry Rice | football | American football
+Sachin Tendulkar | cricket
+Virat Kohli | cricket
+Don Bradman | cricket
+Brian Lara | cricket
+Shane Warne | cricket
+Jonah Lomu | rugby | rugby union
+Jonny Wilkinson | rugby | rugby union
+Richie McCaw | rugby | rugby union
+Lin Dan | badminton
+Lee Chong Wei | badminton
+Ma Long | table tennis | ping pong
+Ronnie O'Sullivan | snooker

@@ -1,0 +1,70 @@
+# Country -> currency (as in November 2026: Croatia and Bulgaria use the euro).
+template: The currency of {} is the
+Japan | yen | Japanese yen
+China | yuan | renminbi | Chinese yuan
+India | rupee | Indian rupee
+the United Kingdom | pound | British pound | pound sterling
+the United States | dollar | US dollar | U.S. dollar | United States dollar
+Canada | Canadian dollar | dollar
+Australia | Australian dollar | dollar
+New Zealand | New Zealand dollar | dollar
+Mexico | peso | Mexican peso
+Brazil | real | Brazilian real
+Argentina | peso | Argentine peso
+Chile | peso | Chilean peso
+Colombia | peso | Colombian peso
+Russia | ruble | rouble | Russian ruble
+South Korea | won | South Korean won | Korean won
+Switzerland | Swiss franc | franc
+Sweden | krona | Swedish krona
+Norway | krone | Norwegian krone
+Denmark | krone | Danish krone
+Poland | złoty | zloty | Polish złoty | Polish zloty
+the Czech Republic | koruna | Czech koruna | crown | Czech crown
+Hungary | forint | Hungarian forint
+Romania | leu | Romanian leu
+Turkey | lira | Turkish lira
+Israel | shekel | new shekel | Israeli shekel | Israeli new shekel
+Egypt | pound | Egyptian pound
+South Africa | rand | South African rand
+Nigeria | naira | Nigerian naira
+Kenya | shilling | Kenyan shilling
+Ghana | cedi | Ghanaian cedi
+Thailand | baht | Thai baht
+Vietnam | dong | đồng | Vietnamese dong
+Indonesia | rupiah | Indonesian rupiah
+Malaysia | ringgit | Malaysian ringgit
+the Philippines | peso | Philippine peso
+Saudi Arabia | riyal | Saudi riyal
+the United Arab Emirates | dirham | UAE dirham | Emirati dirham
+Iran | rial | Iranian rial
+Pakistan | rupee | Pakistani rupee
+Bangladesh | taka | Bangladeshi taka
+Ukraine | hryvnia | Ukrainian hryvnia
+Germany | euro
+France | euro
+Italy | euro
+Spain | euro
+Greece | euro
+Portugal | euro
+Ireland | euro
+the Netherlands | euro
+Belgium | euro
+Austria | euro
+Finland | euro
+Croatia | euro
+Peru | sol | Peruvian sol | nuevo sol
+Venezuela | bolívar | bolivar
+Morocco | dirham | Moroccan dirham
+Qatar | riyal | Qatari riyal
+Kuwait | dinar | Kuwaiti dinar
+Jordan | dinar | Jordanian dinar
+Iraq | dinar | Iraqi dinar
+Algeria | dinar | Algerian dinar
+Tunisia | dinar | Tunisian dinar
+Sri Lanka | rupee | Sri Lankan rupee
+Nepal | rupee | Nepalese rupee
+Kazakhstan | tenge | Kazakhstani tenge
+Cuba | peso | Cuban peso
+Ethiopia | birr | Ethiopian birr
+Iceland | króna | krona | Icelandic króna | Icelandic krona

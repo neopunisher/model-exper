@@ -1,0 +1,72 @@
+# Country -> official language (countries with one clear answer).
+template: The official language of {} is
+France | French
+Germany | German
+Austria | German
+Italy | Italian
+Spain | Spanish
+Portugal | Portuguese
+Brazil | Portuguese
+Angola | Portuguese
+Mozambique | Portuguese
+Argentina | Spanish
+Chile | Spanish
+Peru | Spanish
+Colombia | Spanish
+Venezuela | Spanish
+Cuba | Spanish
+Russia | Russian
+Japan | Japanese
+China | Chinese | Mandarin | Standard Chinese
+South Korea | Korean
+North Korea | Korean
+Greece | Greek
+Turkey | Turkish
+Poland | Polish
+Ukraine | Ukrainian
+the Netherlands | Dutch
+Sweden | Swedish
+Norway | Norwegian
+Denmark | Danish
+Iceland | Icelandic
+Hungary | Hungarian
+Romania | Romanian
+Bulgaria | Bulgarian
+the Czech Republic | Czech
+Slovakia | Slovak
+Croatia | Croatian
+Serbia | Serbian
+Slovenia | Slovene | Slovenian
+Albania | Albanian
+Lithuania | Lithuanian
+Latvia | Latvian
+Estonia | Estonian
+Iran | Persian | Farsi
+Israel | Hebrew
+Egypt | Arabic
+Saudi Arabia | Arabic
+Morocco | Arabic
+Jordan | Arabic
+Syria | Arabic
+Libya | Arabic
+Thailand | Thai
+Vietnam | Vietnamese
+Indonesia | Indonesian | Bahasa Indonesia
+Malaysia | Malay | Bahasa Malaysia
+Bangladesh | Bengali | Bangla
+Pakistan | Urdu | English
+Ethiopia | Amharic
+Tanzania | Swahili | Kiswahili
+Mongolia | Mongolian
+Armenia | Armenian
+Azerbaijan | Azerbaijani | Azeri
+Kazakhstan | Kazakh
+Uzbekistan | Uzbek
+Laos | Lao
+Cambodia | Khmer
+Myanmar | Burmese
+Nepal | Nepali
+the Philippines | Filipino | English
+Malta | Maltese | English
+Haiti | French | Haitian Creole
+Senegal | French

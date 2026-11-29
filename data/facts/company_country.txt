@@ -1,0 +1,84 @@
+# Company -> country where it was founded.
+template: The company {} was founded in the country of
+Toyota | Japan
+Honda | Japan
+Sony | Japan
+Nintendo | Japan
+Panasonic | Japan
+Canon | Japan
+Nissan | Japan
+Suzuki | Japan
+Yamaha | Japan
+Mazda | Japan
+Toshiba | Japan
+Hitachi | Japan
+Samsung | South Korea | Korea
+Hyundai | South Korea | Korea
+Kia | South Korea | Korea
+Volkswagen | Germany
+BMW | Germany
+Siemens | Germany
+Adidas | Germany
+Bosch | Germany
+SAP | Germany
+Porsche | Germany
+Audi | Germany
+Bayer | Germany
+Nestlé | Switzerland
+Rolex | Switzerland
+Novartis | Switzerland
+Ferrari | Italy
+Fiat | Italy
+Gucci | Italy
+Prada | Italy
+Lamborghini | Italy
+Renault | France
+Peugeot | France
+Michelin | France
+Danone | France
+Louis Vuitton | France
+IKEA | Sweden
+Volvo | Sweden
+Spotify | Sweden
+Ericsson | Sweden
+Nokia | Finland
+Lego | Denmark
+Carlsberg | Denmark
+Heineken | the Netherlands | Netherlands | Holland
+Philips | the Netherlands | Netherlands | Holland
+Rolls-Royce | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Tesco | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Apple | the United States | United States | USA | US | U.S. | America | United States of America
+Microsoft | the United States | United States | USA | US | U.S. | America | United States of America
+Google | the United States | United States | USA | US | U.S. | America | United States of America
+Amazon | the United States | United States | USA | US | U.S. | America | United States of America
+Boeing | the United States | United States | USA | US | U.S. | America | United States of America
+Intel | the United States | United States | USA | US | U.S. | America | United States of America
+IBM | the United States | United States | USA | US | U.S. | America | United States of America
+Nike | the United States | United States | USA | US | U.S. | America | United States of America
+Walmart | the United States | United States | USA | US | U.S. | America | United States of America
+Netflix | the United States | United States | USA | US | U.S. | America | United States of America
+Starbucks | the United States | United States | USA | US | U.S. | America | United States of America
+Huawei | China
+Alibaba | China
+Tencent | China
+Lenovo | China
+Xiaomi | China
+BYD | China
+Infosys | India
+Tata | India
+Gazprom | Russia
+Lukoil | Russia
+Petrobras | Brazil
+Embraer | Brazil
+Bombardier | Canada
+BlackBerry | Canada
+Shopify | Canada
+Zara | Spain
+Seat | Spain
+Skoda | the Czech Republic | Czech Republic | Czechia
+Pemex | Mexico
+Foxconn | Taiwan
+Acer | Taiwan
+Asus | Taiwan
+TSMC | Taiwan

@@ -1,0 +1,70 @@
+# North American sports team nickname -> home city.
+template: The {} are a sports team based in the city of
+Lakers | Los Angeles | LA
+Clippers | Los Angeles | LA
+Celtics | Boston
+Knicks | New York | New York City
+Bulls | Chicago
+Warriors | San Francisco | Oakland | Golden State
+Heat | Miami
+Mavericks | Dallas
+Rockets | Houston
+Suns | Phoenix
+Nuggets | Denver
+Raptors | Toronto
+Bucks | Milwaukee
+Cavaliers | Cleveland
+Pistons | Detroit
+Trail Blazers | Portland
+Jazz | Salt Lake City
+Hawks | Atlanta
+Magic | Orlando
+Pelicans | New Orleans
+Grizzlies | Memphis
+Timberwolves | Minneapolis
+Thunder | Oklahoma City
+76ers | Philadelphia
+Patriots | Foxborough | Boston | New England
+Cowboys | Dallas | Arlington
+Packers | Green Bay
+Steelers | Pittsburgh
+49ers | San Francisco | Santa Clara
+Eagles | Philadelphia
+Broncos | Denver
+Seahawks | Seattle
+Chiefs | Kansas City
+Saints | New Orleans
+Ravens | Baltimore
+Bears | Chicago
+Dolphins | Miami
+Vikings | Minneapolis
+Falcons | Atlanta
+Texans | Houston
+Raiders | Las Vegas
+Colts | Indianapolis
+Lions | Detroit
+Bengals | Cincinnati
+Browns | Cleveland
+Buccaneers | Tampa | Tampa Bay
+Jaguars | Jacksonville
+Bills | Buffalo
+Yankees | New York | New York City | the Bronx
+Red Sox | Boston
+Dodgers | Los Angeles | LA
+Cubs | Chicago
+Mets | New York | New York City | Queens
+Astros | Houston
+Mariners | Seattle
+Phillies | Philadelphia
+Orioles | Baltimore
+Braves | Atlanta
+Blue Jays | Toronto
+Maple Leafs | Toronto
+Canadiens | Montreal | Montréal
+Bruins | Boston
+Blackhawks | Chicago
+Red Wings | Detroit
+Penguins | Pittsburgh
+Oilers | Edmonton
+Flames | Calgary
+Canucks | Vancouver

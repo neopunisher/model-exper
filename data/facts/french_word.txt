@@ -1,0 +1,97 @@
+# English word -> French word (with or without its article).
+template: The French word for {} is
+cat | chat | le chat
+dog | chien | le chien
+house | maison | la maison
+water | eau | l'eau
+bread | pain | le pain
+cheese | fromage | le fromage
+apple | pomme | la pomme
+book | livre | le livre
+car | voiture | la voiture
+tree | arbre | l'arbre
+sun | soleil | le soleil
+moon | lune | la lune
+star | étoile | etoile | l'étoile
+sea | mer | la mer
+mountain | montagne | la montagne
+city | ville | la ville
+school | école | ecole | l'école
+friend | ami | amie | l'ami
+love | amour | l'amour
+hello | bonjour | salut
+goodbye | au revoir | adieu
+thank you | merci
+yes | oui
+red | rouge
+blue | bleu
+green | vert
+black | noir
+white | blanc
+yellow | jaune
+two | deux
+three | trois
+four | quatre
+five | cinq
+ten | dix
+man | homme | l'homme
+woman | femme | la femme
+child | enfant | l'enfant
+boy | garçon | garcon | le garçon
+girl | fille | la fille
+mother | mère | mere | la mère
+father | père | pere | le père
+brother | frère | frere | le frère
+sister | sœur | soeur | la sœur
+king | roi | le roi
+queen | reine | la reine
+horse | cheval | le cheval
+bird | oiseau | l'oiseau
+fish | poisson | le poisson
+milk | lait | le lait
+wine | vin | le vin
+coffee | café | cafe | le café
+sugar | sucre | le sucre
+salt | sel | le sel
+egg | œuf | oeuf | l'œuf | l'oeuf
+butter | beurre | le beurre
+chair | chaise | la chaise
+door | porte | la porte
+window | fenêtre | fenetre | la fenêtre
+bed | lit | le lit
+kitchen | cuisine | la cuisine
+garden | jardin | le jardin
+flower | fleur | la fleur
+rain | pluie | la pluie
+snow | neige | la neige
+wind | vent | le vent
+fire | feu | le feu
+night | nuit | la nuit
+week | semaine | la semaine
+hand | main | la main
+head | tête | tete | la tête
+heart | cœur | coeur | le cœur
+money | argent | l'argent
+work | travail | le travail
+beautiful | beau | belle
+big | grand | grande | gros
+small | petit | petite
+happy | heureux | heureuse | content
+sad | triste
+hot | chaud | chaude
+cold | froid | froide
+to eat | manger
+to drink | boire
+to sleep | dormir
+to speak | parler
+church | église | eglise | l'église
+beach | plage | la plage
+island | île | ile | l'île
+bridge | pont | le pont
+street | rue | la rue
+airplane | avion | l'avion
+boat | bateau | le bateau
+shoe | chaussure | la chaussure
+hat | chapeau | le chapeau
+shirt | chemise | la chemise
+butterfly | papillon | le papillon

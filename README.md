@@ -283,6 +283,58 @@ Carrying the history made the next model loop more often in both pairs (about 50
 
 This does not yet separate what the history says from how long it is: the control's context is only the follow-up. The next check is a history of the same length written by B itself.
 
+## Plato's Key: one model reading another's keys
+
+[Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) (Hazy Research, 2026-11-25) treats factual recall as a lookup. Early-to-middle layers build a *key* at the last subject token ("France" in "The capital of France is"), and later layers fetch the answer from the weights. Its claim is that one rotation plus one global scale, fitted in closed form, carries model A's keys into model B's space well enough that B answers from them. `src/align.rs` and `examples/platos_key.rs` redo that here.
+
+**How the rotation is found.** Nothing is trained; it is orthogonal Procrustes. Take facts both models recall. For each one, read A's residual stream after block ℓ_A and B's after block ℓ_B at the last subject token, and subtract each model's mean key. Stack the centred keys as columns, Z̃_A (d_A × n) and Z̃_B (d_B × n). Then:
+
+```text
+Z̃_B Z̃_Aᵀ = U Σ Vᵀ        (thin SVD, nalgebra)
+R = U Vᵀ                 (d_B × d_A; semi-orthogonal when the widths differ)
+s = ‖Z̃_B‖_F / ‖Z̃_A‖_F
+z_B = μ_B + s · R · (z_A − μ_A)
+```
+
+R is the rotation that best lines up the paired columns. ℓ_A and ℓ_B are found by brute force: fit at every pair of blocks in a grid (10–55% of depth, every 2nd block) and keep the pair with the best validation transfer.
+
+**The swap.** Run B on fact x's prompt ("The capital of Germany is") and replace its residual stream after block ℓ_B at the last subject token with the mapped key of fact y ("France", same relation, no shared answer). It is a hit if B's greedy continuation starts with y's answer ("Paris"). The **self-swap**, B's own key for y at ℓ_B, is the ceiling.
+
+**Data.** `data/facts/` holds 16 relations and 1,174 facts: capitals, state capitals, languages, currencies, city/landmark/company → country, authors, inventors, founders, athletes' sports, element symbols, antonyms, French words, baby animals and team cities. Prompts are plain completions with no chat template, and the subject is never the first token. An answer counts only if it comes first: " Paris." or " the Paris…", but not " the city of Paris". Facts are split by subject 70/10/20, so "France" sits on one side for all its relations.
+
+Results, from `cargo run --release --features accelerate --example platos_key -- --models qwen06,smol360,smol135 --from 0.1 --to 0.55 --val 60`, then the DeepSeek pairs with `--models qwen06,smol360,smol135,ds15 --pairs 'ds15>qwen06,qwen06>ds15,ds15>smol360,smol360>ds15'`. Both ran on the CPU in f32, about 2–6 minutes per pair. Each pair has 65–105 held-out swaps, so each number is ± about 5–6 points. ℓ is "block + 1 / blocks", the HF `hidden_states` index.
+
+| A > B | swaps | ℓ_A | ℓ_B | rotation | self-swap | kept | random R | shuffled pairs | B's mean key |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SmolLM2-360M > Qwen3-0.6B | 105 | 15/32 | 9/28 | 46% | 85% | 54% | 1.9% | 0.0% | 0.0% |
+| SmolLM2-135M > Qwen3-0.6B | 84 | 15/30 | 15/28 | 54% | 87% | 62% | 1.2% | 4.8% | 1.2% |
+| Qwen3-0.6B > SmolLM2-360M | 105 | 7/28 | 9/32 | 53% | 91% | 58% | 1.0% | 1.0% | 4.8% |
+| SmolLM2-135M > SmolLM2-360M | 103 | 15/30 | 7/32 | 48% | 86% | 55% | 2.9% | 1.9% | 2.9% |
+| Qwen3-0.6B > SmolLM2-135M | 84 | 11/28 | 11/30 | 58% | 86% | 68% | 4.8% | 3.6% | 3.6% |
+| SmolLM2-360M > SmolLM2-135M | 103 | 17/32 | 11/30 | 50% | 83% | 61% | 2.9% | 5.8% | 1.9% |
+| DeepSeek-R1-Distill-1.5B > Qwen3-0.6B | 65 | 9/28 | 5/28 | 43% | 89% | 48% | 3.1% | 0.0% | 0.0% |
+| Qwen3-0.6B > DeepSeek-R1-Distill-1.5B | 65 | 7/28 | 9/28 | 37% | 86% | 43% | 4.6% | 3.1% | 1.5% |
+| DeepSeek-R1-Distill-1.5B > SmolLM2-360M | 66 | 11/28 | 13/32 | 42% | 97% | 44% | 3.0% | 10.6% | 4.5% |
+| SmolLM2-360M > DeepSeek-R1-Distill-1.5B | 66 | 13/32 | 11/28 | 45% | 79% | 58% | 6.1% | 6.1% | 4.5% |
+
+- **It reproduces.** The rotation moves the answer to the donor's fact in a median 47% of swaps, range 37–58% (post: 41%, range 34–46%). The self-swap ceiling has a median of 86% (post: 55%), and the rotation keeps a median 57% of it (post: 73%). A random rotation and B's mean key stay at 0–6%. A rotation fitted on shuffled pairs stays at 0–6% except once (10.6%). Without a swap, B never gives y's answer (0%).
+- **Across families too.** Qwen3, SmolLM2 (llama) and the DeepSeek distill (qwen2, from Qwen2.5-Math) differ in tokenizer, width (576–1536) and training. Transfer between them is about as good as within SmolLM2. The DeepSeek pairs are lower (37–45%), but they also have the fewest shared facts.
+- **The scale on the page is upside down.** The post prints s = ‖Z̃_A‖/‖Z̃_B‖ but says it matches the recipient's spread. As printed, it gets 0–24% across families, against 37–58% with ‖Z̃_B‖/‖Z̃_A‖. Within SmolLM2 the two spreads are close, so either way works (43–49%).
+- **The least-squares scale** (37–57%) never beats the norm ratio, as in the post.
+- **Directions outside the training span barely matter.** With 206–404 training facts in 576–1536 dims, R is only pinned down on the span of the training keys. Zeroing it outside that span (`Fill::Span`) matches the arbitrary completion the full SVD picks on the small pairs (47–57%). It is a few points better on all four DeepSeek pairs, where the training facts are fewest for the width (45–48% against 37–45%).
+- **The best layers form a broad plateau.** Any donor block at about 40–55% depth and recipient block at 20–50% gives 45–60% on validation in the small pairs. The chosen recipient blocks are 18–54% deep (post: 22–38%). Validation sets are only 29–40 swaps, so which cell wins is noisy. The self-swap plateaus from about 20% depth, at 82–93%. `out/platos/results.json` keeps every grid.
+
+Why the self-swap is higher here than in the post is not settled. These prompts are short, and many subjects are one or two tokens, so a single-position swap replaces more of the subject. These are also chat-tuned or distilled models, not base models. Recall under the answer-first rule:
+
+- SmolLM2-360M: 77%.
+- Qwen3-0.6B: 52%. As a plain completion it often starts " the city…" or " a…", and it gets 0% of state capitals because it writes " 1".
+- SmolLM2-135M: 50%.
+- DeepSeek-R1-Distill-1.5B: 31%. Strong on element symbols and languages, weak on capitals (3%).
+
+`prepare` caches each model's recall and keys in `out/platos/<repo>/`, so a rerun only does the swaps.
+
+Not done yet: base models (the post's Qwen2.5-1.5B/7B/14B, Llama-3.2-3B, Llama-3.1-8B, Mistral-7B, Falcon3-7B and DeepSeek-7B are all llama/qwen2 and run on this decoder; Gemma, GLM and Granite don't), chaining (`Map::then` composes A → B → C), the top-k-component compression curve, the regression and MLP baselines, and dark memories. The run checks free memory before each model and every 50 prompts, and stops below `--min-free` (default 30%).
+
 ## Examples
 
 ```sh
@@ -292,13 +344,14 @@ cargo run --release --features metal --example refusal         # the refusal dir
 cargo run --release --features metal --example censorship      # official-line rates, the censorship and candor directions
 cargo run --release --features metal --example devolve         # how fast deleted stops lead to loops, under each steering
 cargo run --release --features metal --example handoff         # does a conversation carried to another model change how it ends?
+cargo run --release --features metal --example platos_key      # Plato's Key: rotate one model's subject keys into another's
 ```
 
 From one run of `sad_direction` with 8 hand-written pairs: the plain reply is "A dog is a loyal companion who always follows its owner around…". With a 2× push at `resid.11` it becomes "A dog is a creature of shadows, often left behind by the world." In the mid-stream demo the push is switched off after 12 tokens, that text is deleted and the cache recomputed, and the model goes back to "A dog is a loyal and affectionate companion…".
 
 ## Tests
 
-`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace. `tests/thinking.rs` checks that the thinking cap forces the closing phrase at exactly `max` tokens, that the floor nudges instead of closing, and that a reply never ends inside an open think block; `tests/selfchat.rs` covers each chat template, DeepSeek's included. `tests/stops.rs` checks the repeat finder, that p(stop) follows the stop logit, that deleted stops are resampled and counted down, that running ahead predicts the next `:gen` and changes nothing, and that the loop guard marks, stops and rewinds.
+`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace. `tests/thinking.rs` checks that the thinking cap forces the closing phrase at exactly `max` tokens, that the floor nudges instead of closing, and that a reply never ends inside an open think block; `tests/selfchat.rs` covers each chat template, DeepSeek's included. `tests/align.rs` checks answer judging, that Procrustes recovers a planted rotation and scale (square and non-square), that chained maps compose, and that a swapped key reaches the next blocks. `tests/stops.rs` checks the repeat finder, that p(stop) follows the stop logit, that deleted stops are resampled and counted down, that running ahead predicts the next `:gen` and changes nothing, and that the loop guard marks, stops and rewinds.
 
 ## Limits
 

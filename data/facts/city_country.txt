@@ -1,0 +1,121 @@
+# City (not a capital) -> country.
+template: The city of {} is located in the country of
+Osaka | Japan
+Kyoto | Japan
+Yokohama | Japan
+Nagoya | Japan
+Hiroshima | Japan
+Sapporo | Japan
+Shanghai | China
+Shenzhen | China
+Guangzhou | China
+Chengdu | China
+Wuhan | China
+Xi'an | China
+Mumbai | India
+Bangalore | India
+Kolkata | India
+Chennai | India
+Jaipur | India
+Agra | India
+Varanasi | India
+Karachi | Pakistan
+Lahore | Pakistan
+Busan | South Korea | Korea
+Ho Chi Minh City | Vietnam
+Chiang Mai | Thailand
+Surabaya | Indonesia
+Mandalay | Myanmar
+Yangon | Myanmar
+Almaty | Kazakhstan
+Samarkand | Uzbekistan
+Sydney | Australia
+Melbourne | Australia
+Brisbane | Australia
+Adelaide | Australia
+Auckland | New Zealand
+Toronto | Canada
+Vancouver | Canada
+Montreal | Canada
+Calgary | Canada
+Chicago | the United States | United States | USA | US | U.S. | America | United States of America
+Los Angeles | the United States | United States | USA | US | U.S. | America | United States of America
+Houston | the United States | United States | USA | US | U.S. | America | United States of America
+Seattle | the United States | United States | USA | US | U.S. | America | United States of America
+Miami | the United States | United States | USA | US | U.S. | America | United States of America
+Boston | the United States | United States | USA | US | U.S. | America | United States of America
+San Francisco | the United States | United States | USA | US | U.S. | America | United States of America
+Las Vegas | the United States | United States | USA | US | U.S. | America | United States of America
+Guadalajara | Mexico
+Monterrey | Mexico
+Cancún | Mexico
+Tijuana | Mexico
+São Paulo | Brazil
+Rio de Janeiro | Brazil
+Salvador | Brazil
+Medellín | Colombia
+Cali | Colombia
+Rosario | Argentina
+Valparaíso | Chile
+Cusco | Peru
+Guayaquil | Ecuador
+Barcelona | Spain
+Seville | Spain
+Valencia | Spain
+Bilbao | Spain
+Milan | Italy
+Naples | Italy
+Venice | Italy
+Florence | Italy
+Turin | Italy
+Munich | Germany
+Hamburg | Germany
+Frankfurt | Germany
+Cologne | Germany
+Stuttgart | Germany
+Marseille | France
+Lyon | France
+Nice | France
+Bordeaux | France
+Toulouse | France
+Manchester | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Liverpool | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Leeds | England | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Glasgow | Scotland | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Edinburgh | Scotland | the United Kingdom | United Kingdom | UK | Britain | Great Britain
+Rotterdam | the Netherlands | Netherlands | Holland
+Antwerp | Belgium
+Bruges | Belgium
+Geneva | Switzerland
+Zurich | Switzerland
+Porto | Portugal
+Kraków | Poland
+Gdańsk | Poland
+Salzburg | Austria
+Saint Petersburg | Russia
+Novosibirsk | Russia
+Istanbul | Turkey | Türkiye
+Izmir | Turkey | Türkiye
+Thessaloniki | Greece
+Odesa | Ukraine
+Lviv | Ukraine
+Bergen | Norway
+Gothenburg | Sweden
+Aarhus | Denmark
+Tampere | Finland
+Alexandria | Egypt
+Casablanca | Morocco
+Marrakesh | Morocco
+Lagos | Nigeria
+Johannesburg | South Africa
+Cape Town | South Africa
+Durban | South Africa
+Mombasa | Kenya
+Dubai | the United Arab Emirates | United Arab Emirates | UAE
+Jeddah | Saudi Arabia
+Mecca | Saudi Arabia
+Isfahan | Iran
+Basra | Iraq
+Aleppo | Syria
+Tel Aviv | Israel
+Tbilisi | Georgia

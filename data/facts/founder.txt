@@ -1,0 +1,49 @@
+# Company -> a founder.
+template: The company {} was founded by
+Microsoft | Bill Gates | Paul Allen | Gates
+Apple | Steve Jobs | Steve Wozniak | Jobs
+Amazon | Jeff Bezos | Bezos
+Facebook | Mark Zuckerberg | Zuckerberg
+SpaceX | Elon Musk | Musk
+Google | Larry Page | Sergey Brin
+Oracle | Larry Ellison | Ellison
+Dell | Michael Dell
+Alibaba | Jack Ma
+Nike | Phil Knight | Bill Bowerman
+Walmart | Sam Walton | Walton
+Disney | Walt Disney | Roy Disney | Roy O. Disney
+Netflix | Reed Hastings | Marc Randolph | Hastings
+Twitter | Jack Dorsey | Evan Williams | Biz Stone | Noah Glass | Dorsey
+IKEA | Ingvar Kamprad | Kamprad
+Honda | Soichiro Honda | Soichiro
+Toyota | Kiichiro Toyoda | Sakichi Toyoda | Toyoda
+Ferrari | Enzo Ferrari | Enzo
+Porsche | Ferdinand Porsche | Ferdinand
+Lamborghini | Ferruccio Lamborghini | Ferruccio
+Hewlett-Packard | Bill Hewlett | William Hewlett | David Packard
+Intel | Gordon Moore | Robert Noyce
+Nvidia | Jensen Huang | Chris Malachowsky | Curtis Priem
+KFC | Colonel Sanders | Colonel Harland Sanders | Harland Sanders
+Adidas | Adolf Dassler | Adi Dassler | Dassler
+Puma | Rudolf Dassler | Rudolf
+Chanel | Coco Chanel | Gabrielle Chanel | Gabrielle Bonheur Chanel
+Gucci | Guccio Gucci | Guccio
+Boeing | William Boeing | William E. Boeing | Bill Boeing
+Kellogg's | John Harvey Kellogg | Will Keith Kellogg | W. K. Kellogg | W.K. Kellogg | Kellogg
+Dyson | James Dyson | Sir James Dyson
+LinkedIn | Reid Hoffman | Hoffman
+Spotify | Daniel Ek | Martin Lorentzon
+Airbnb | Brian Chesky | Joe Gebbia | Nathan Blecharczyk
+Uber | Travis Kalanick | Garrett Camp | Kalanick
+Rolls-Royce | Charles Rolls | Henry Royce | Charles Stewart Rolls | Frederick Henry Royce
+Sony | Masaru Ibuka | Akio Morita
+Nintendo | Fusajiro Yamauchi | Yamauchi
+Huawei | Ren Zhengfei
+Xiaomi | Lei Jun
+Bloomberg | Michael Bloomberg
+Pfizer | Charles Pfizer | Charles Erhart
+Procter & Gamble | William Procter | James Gamble
+Hilton | Conrad Hilton | Conrad N. Hilton
+Ford | Henry Ford
+Harley-Davidson | William Harley | William S. Harley | Arthur Davidson
+Virgin | Richard Branson | Sir Richard Branson | Branson

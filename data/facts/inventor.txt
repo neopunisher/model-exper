@@ -1,0 +1,35 @@
+# Invention -> inventor (as commonly credited).
+template: The {} was invented by
+telephone | Alexander Graham Bell | Graham Bell | Bell
+phonograph | Thomas Edison | Thomas Alva Edison | Edison
+light bulb | Thomas Edison | Thomas Alva Edison | Edison
+airplane | the Wright brothers | Wright brothers | Orville Wright | Wilbur Wright | Orville and Wilbur Wright | Wilbur and Orville Wright
+World Wide Web | Tim Berners-Lee | Sir Tim Berners-Lee | Berners-Lee
+printing press | Johannes Gutenberg | Gutenberg
+radio | Guglielmo Marconi | Marconi | Nikola Tesla
+dynamite | Alfred Nobel | Nobel
+steam engine | James Watt | Thomas Newcomen | Thomas Savery
+telegraph | Samuel Morse | Samuel F. B. Morse | Morse
+cotton gin | Eli Whitney | Whitney
+revolver | Samuel Colt | Colt
+polio vaccine | Jonas Salk | Salk
+television | John Logie Baird | Philo Farnsworth | Philo T. Farnsworth
+sewing machine | Elias Howe | Isaac Singer | Barthélemy Thimonnier
+safety razor | King C. Gillette | King Camp Gillette | Gillette
+jet engine | Frank Whittle | Sir Frank Whittle | Hans von Ohain
+diesel engine | Rudolf Diesel | Diesel
+Braille system | Louis Braille | Braille
+lightning rod | Benjamin Franklin | Franklin
+mechanical reaper | Cyrus McCormick | McCormick
+Rubik's Cube | Ernő Rubik | Erno Rubik | Rubik
+AK-47 rifle | Mikhail Kalashnikov | Kalashnikov
+Geiger counter | Hans Geiger | Geiger
+Bunsen burner | Robert Bunsen | Bunsen
+Ferris wheel | George Ferris | George Washington Gale Ferris | George W. G. Ferris
+saxophone | Adolphe Sax | Adolph Sax | Sax
+gramophone | Emile Berliner | Emil Berliner | Berliner
+Segway | Dean Kamen | Kamen
+Linux kernel | Linus Torvalds | Torvalds
+Python programming language | Guido van Rossum | van Rossum
+C++ programming language | Bjarne Stroustrup | Stroustrup
+mercury thermometer | Daniel Gabriel Fahrenheit | Fahrenheit

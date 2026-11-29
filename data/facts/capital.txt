@@ -1,0 +1,145 @@
+# Country -> capital. One fact per line: subject | answer | other accepted answers.
+template: The capital of {} is
+France | Paris
+Germany | Berlin
+Italy | Rome
+Spain | Madrid
+Portugal | Lisbon
+the United Kingdom | London
+Ireland | Dublin
+Belgium | Brussels
+the Netherlands | Amsterdam
+Luxembourg | Luxembourg
+Switzerland | Bern | Berne
+Austria | Vienna
+Poland | Warsaw
+the Czech Republic | Prague
+Slovakia | Bratislava
+Hungary | Budapest
+Romania | Bucharest
+Bulgaria | Sofia
+Greece | Athens
+Turkey | Ankara
+Russia | Moscow
+Ukraine | Kyiv | Kiev
+Belarus | Minsk
+Lithuania | Vilnius
+Latvia | Riga
+Estonia | Tallinn
+Finland | Helsinki
+Sweden | Stockholm
+Norway | Oslo
+Denmark | Copenhagen
+Iceland | Reykjavik | Reykjavík
+Serbia | Belgrade
+Croatia | Zagreb
+Slovenia | Ljubljana
+Bosnia and Herzegovina | Sarajevo
+Montenegro | Podgorica
+Albania | Tirana
+North Macedonia | Skopje
+Moldova | Chisinau | Chișinău
+Cyprus | Nicosia
+Malta | Valletta
+Armenia | Yerevan
+Azerbaijan | Baku
+Kazakhstan | Astana
+Uzbekistan | Tashkent
+Kyrgyzstan | Bishkek
+Tajikistan | Dushanbe
+Turkmenistan | Ashgabat
+Afghanistan | Kabul
+Pakistan | Islamabad
+India | New Delhi | Delhi
+Nepal | Kathmandu
+Bangladesh | Dhaka
+Sri Lanka | Sri Jayawardenepura Kotte | Colombo
+Bhutan | Thimphu
+Myanmar | Naypyidaw | Nay Pyi Taw | Naypyitaw
+Thailand | Bangkok
+Laos | Vientiane
+Cambodia | Phnom Penh
+Vietnam | Hanoi
+Malaysia | Kuala Lumpur
+Singapore | Singapore
+Indonesia | Jakarta
+the Philippines | Manila
+China | Beijing
+Japan | Tokyo
+South Korea | Seoul
+North Korea | Pyongyang
+Mongolia | Ulaanbaatar | Ulan Bator
+Taiwan | Taipei
+Iran | Tehran
+Iraq | Baghdad
+Syria | Damascus
+Lebanon | Beirut
+Jordan | Amman
+Saudi Arabia | Riyadh
+Yemen | Sanaa | Sana'a
+Oman | Muscat
+the United Arab Emirates | Abu Dhabi
+Qatar | Doha
+Kuwait | Kuwait City
+Bahrain | Manama
+Egypt | Cairo
+Libya | Tripoli
+Tunisia | Tunis
+Algeria | Algiers
+Morocco | Rabat
+Sudan | Khartoum
+Ethiopia | Addis Ababa
+Kenya | Nairobi
+Uganda | Kampala
+Tanzania | Dodoma
+Rwanda | Kigali
+Somalia | Mogadishu
+Nigeria | Abuja
+Ghana | Accra
+Senegal | Dakar
+Mali | Bamako
+Niger | Niamey
+Chad | N'Djamena
+Cameroon | Yaoundé | Yaounde
+Angola | Luanda
+Zambia | Lusaka
+Zimbabwe | Harare
+Mozambique | Maputo
+Madagascar | Antananarivo
+Botswana | Gaborone
+Namibia | Windhoek
+South Africa | Pretoria | Cape Town
+the Democratic Republic of the Congo | Kinshasa
+Liberia | Monrovia
+Sierra Leone | Freetown
+Burkina Faso | Ouagadougou
+Mauritania | Nouakchott
+Eritrea | Asmara
+Malawi | Lilongwe
+Canada | Ottawa
+the United States | Washington
+Mexico | Mexico City
+Guatemala | Guatemala City
+Honduras | Tegucigalpa
+El Salvador | San Salvador
+Nicaragua | Managua
+Costa Rica | San José | San Jose
+Panama | Panama City
+Cuba | Havana
+Jamaica | Kingston
+Haiti | Port-au-Prince
+the Dominican Republic | Santo Domingo
+Colombia | Bogotá | Bogota
+Venezuela | Caracas
+Ecuador | Quito
+Peru | Lima
+Bolivia | Sucre | La Paz
+Chile | Santiago
+Argentina | Buenos Aires
+Uruguay | Montevideo
+Paraguay | Asunción | Asuncion
+Brazil | Brasília | Brasilia
+Australia | Canberra
+New Zealand | Wellington
+Papua New Guinea | Port Moresby
+Fiji | Suva
