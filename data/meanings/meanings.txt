@@ -1,0 +1,147 @@
+# The same meaning three ways, for testing whether models agree on meaning or only on
+# words: English | an English paraphrase that avoids the original's content words |
+# a Chinese translation. Twelve topics of ten; "## topic" starts a topic.
+
+## cooking
+She burned the toast because she forgot it was in the oven. | Having lost track of the bread under the grill, she left it charred black. | 她忘了烤箱里还有吐司，结果把它烤焦了。
+Add a pinch of salt to the boiling water before the pasta goes in. | Season the bubbling pot lightly before dropping in the noodles. | 在放意大利面之前，往沸水里加一小撮盐。
+My grandmother bakes bread every Sunday morning. | Once a week, on the Lord's day, Nana makes loaves from scratch at dawn. | 我奶奶每个星期天早上都烤面包。
+The soup was too spicy for the children to eat. | The kids couldn't finish the broth; it had far too much chili in it. | 这汤太辣了，孩子们吃不下。
+He chopped the onions and garlic and fried them in olive oil. | After dicing some shallots and cloves, he sautéed them in a pan. | 他把洋葱和大蒜切碎，用橄榄油炒了。
+We ordered pizza because nobody wanted to cook tonight. | None of us felt like making dinner, so a delivery pie was called in. | 今晚谁都不想做饭，所以我们点了披萨。
+The cake collapsed when she opened the oven door too early. | Her sponge sank in the middle after she peeked while it was still baking. | 她太早打开烤箱门，蛋糕塌了。
+Fresh vegetables from the market taste better than frozen ones. | Produce bought at a farm stall has more flavour than anything from the freezer aisle. | 市场上的新鲜蔬菜比冷冻的好吃。
+He always eats a big breakfast before going to work. | Every day, ahead of his shift, he has a large morning meal. | 他上班前总是吃一顿丰盛的早餐。
+The restaurant was so expensive that we only ordered dessert. | Prices at that diner were steep enough that we just had something sweet. | 那家餐厅太贵了，我们只点了甜点。
+
+## weather
+It rained all day and the streets were flooded. | A downpour lasted from morning to night, leaving the roads under water. | 下了一整天的雨，街道都被淹了。
+A thick fog rolled in from the sea this morning. | At dawn a heavy mist drifted ashore off the ocean. | 今天早上，一场浓雾从海上飘了过来。
+The heat wave made it impossible to sleep at night. | During the scorching spell, nobody could get any rest after dark. | 热浪让人晚上根本睡不着。
+Snow covered the mountains and closed the roads. | The peaks were blanketed white, and the highways were shut. | 大雪覆盖了群山，道路也封了。
+Strong winds knocked down trees across the city. | Powerful gusts toppled oaks and elms all over town. | 强风刮倒了全城的树木。
+The forecast says it will be sunny and warm tomorrow. | According to the meteorologists, the next day should be bright and mild. | 天气预报说明天晴朗温暖。
+Lightning struck the old church tower during the storm. | In the middle of the tempest, a bolt hit the ancient chapel's steeple. | 暴风雨中，闪电击中了老教堂的塔楼。
+After weeks without rain, the river has nearly dried up. | A long drought has left the stream almost empty. | 几个星期没下雨，河水几乎干涸了。
+We had to cancel the picnic because of the hail. | Ice pellets falling from the sky forced us to call off our outdoor lunch. | 因为下冰雹，我们只好取消了野餐。
+The winter here is long, dark, and very cold. | In this place the frosty season drags on, gloomy and freezing. | 这里的冬天漫长、阴暗，而且非常寒冷。
+
+## sport
+Our team scored in the final minute and won the game. | With seconds left on the clock, the side we support netted the winner. | 我们队在最后一分钟进球，赢得了比赛。
+She runs ten kilometres every morning before breakfast. | Each day at dawn she jogs about six miles ahead of her first meal. | 她每天早上早饭前跑十公里。
+The referee sent the player off for a dangerous tackle. | The official showed a red card after a reckless challenge. | 裁判因为一次危险的铲球把那名球员罚下场。
+He broke the world record in the hundred-metre sprint. | His dash over the short distance set a new global best. | 他打破了百米短跑的世界纪录。
+The tennis final lasted almost five hours. | That championship match on the court went on for nearly three hundred minutes. | 网球决赛打了将近五个小时。
+Thousands of fans filled the stadium to watch the match. | Huge crowds of supporters packed the arena for the game. | 成千上万的球迷挤满了体育场观看比赛。
+The coach told the players to train harder before the tournament. | Ahead of the competition, the manager pushed the squad to practise more. | 教练让队员们在锦标赛前更加努力地训练。
+She swam across the lake in under an hour. | She crossed the whole reservoir doing the crawl in less than sixty minutes. | 她不到一个小时就游过了这个湖。
+He injured his knee and will miss the rest of the season. | A leg injury means he's out until next year's campaign. | 他膝盖受伤，将缺席本赛季剩下的比赛。
+The cyclists climbed the steep mountain pass in the rain. | Riders pedalled up the sheer alpine road through a downpour. | 自行车手们冒雨爬上了陡峭的山口。
+
+## money
+The bank raised interest rates again this month. | Lenders have increased the cost of borrowing once more in recent weeks. | 银行这个月又提高了利率。
+She saved a little money every week to buy a car. | Putting aside small sums regularly, she built up enough for a vehicle. | 她每周存一点钱，准备买车。
+Prices at the supermarket have gone up a lot this year. | Groceries cost far more now than they did last January. | 今年超市的物价涨了很多。
+He lost all his savings when the company went bankrupt. | The firm's collapse wiped out every penny he had put away. | 公司破产时，他失去了全部积蓄。
+We cannot afford to pay the rent this month. | There isn't enough cash for the landlord in the coming weeks. | 这个月我们付不起房租。
+The stock market fell sharply after the announcement. | Share prices plunged once the news was released. | 消息公布后，股市大幅下跌。
+She asked her boss for a raise and got one. | Her request to the manager for higher pay was granted. | 她向老板要求加薪，结果加了。
+Taxes take almost a third of his salary. | Nearly thirty percent of what he earns goes to the government. | 税收几乎占了他工资的三分之一。
+They borrowed money from the bank to buy a house. | The couple took out a mortgage on a new home. | 他们向银行借钱买了房子。
+He spends too much on clothes and is always in debt. | His shopping for outfits leaves him owing cash constantly. | 他在衣服上花钱太多，总是欠债。
+
+## animals
+The cat sleeps on the windowsill in the sun. | Our kitty naps on the ledge where the light comes in. | 猫在窗台上晒着太阳睡觉。
+A fox got into the henhouse and killed the chickens. | Some poultry were slaughtered after a red predator broke into their coop. | 一只狐狸钻进鸡舍，咬死了鸡。
+Elephants can remember places they visited years ago. | Those huge grey beasts with trunks recall locations from long in the past. | 大象能记得多年前去过的地方。
+The dog barked at the postman every morning. | Each day our hound growled at whoever delivered the mail. | 那只狗每天早上都冲着邮递员叫。
+Bees collect nectar from flowers to make honey. | Hive insects gather sweet juice from blossoms and turn it into a golden syrup. | 蜜蜂从花中采集花蜜来酿蜂蜜。
+The horse jumped over the fence and ran away. | Our mare leapt the rail and bolted off. | 那匹马跳过栅栏跑掉了。
+Whales migrate thousands of miles every year. | Annually, those giant sea mammals travel enormous distances across the ocean. | 鲸鱼每年迁徙数千英里。
+A spider spun a web in the corner of the room. | An eight-legged creature wove its silk trap where two walls meet. | 一只蜘蛛在房间角落里结了一张网。
+The birds fly south when winter comes. | As the cold season approaches, flocks head toward warmer lands. | 冬天来临时，鸟儿飞往南方。
+We adopted a puppy from the animal shelter. | Our family took home a young hound from the rescue centre. | 我们从动物收容所领养了一只小狗。
+
+## health
+The doctor said I need to rest for a week. | My physician told me to take seven days off and recover. | 医生说我需要休息一个星期。
+He has a high fever and a terrible cough. | His temperature is way up, and he keeps hacking badly. | 他发高烧，咳嗽得很厉害。
+She broke her arm when she fell off her bike. | Tumbling from her bicycle left her with a fractured forearm. | 她从自行车上摔下来，摔断了胳膊。
+You should take two of these pills after every meal. | Swallow a pair of these tablets once you've finished eating, each time. | 每顿饭后你应该吃两片这种药。
+The hospital was full of patients with the flu. | Wards at the clinic were packed with people sick from influenza. | 医院里挤满了得流感的病人。
+Smoking damages your lungs and heart. | Cigarettes harm the organs you breathe with and the one that pumps blood. | 吸烟会损害你的肺和心脏。
+He had surgery on his back last month. | A few weeks ago he went under the knife for his spine. | 他上个月做了背部手术。
+My headache went away after I drank some water. | The throbbing in my skull stopped once I'd had a glass to drink. | 我喝了点水，头疼就好了。
+The nurse gave the child a vaccine against measles. | A clinic worker gave the little one a jab to protect against rubeola. | 护士给孩子接种了麻疹疫苗。
+Eating less sugar helped her lose weight. | Cutting down on sweets made her slimmer. | 少吃糖帮助她减轻了体重。
+
+## travel
+Our flight was delayed by three hours. | The plane took off around 180 minutes behind schedule. | 我们的航班延误了三个小时。
+We took the night train from Paris to Rome. | An overnight railway journey carried us from the French capital to Italy's. | 我们坐夜车从巴黎去了罗马。
+He lost his passport at the airport. | His travel document went missing at the terminal before boarding. | 他在机场把护照弄丢了。
+The hotel room had a beautiful view of the sea. | From our lodging's window we could see the lovely ocean. | 酒店房间可以看到美丽的海景。
+Traffic on the highway was terrible this morning. | The motorway was jammed with cars at dawn today. | 今天早上高速公路堵得厉害。
+She packed her suitcase the night before the trip. | On the eve of her journey she filled her luggage. | 她在旅行前一晚收拾好了行李箱。
+The bus broke down in the middle of the desert. | Our coach stalled far out among the sand dunes. | 公共汽车在沙漠中间抛锚了。
+We got lost because the map was out of date. | Our old chart of the roads was wrong, so we couldn't find our way. | 因为地图过时了，我们迷路了。
+The ship sailed across the Atlantic in ten days. | The vessel crossed the ocean between Europe and America in a week and a half. | 那艘船用十天横渡了大西洋。
+Tourists crowded the old town square all summer. | Throughout the warm months, visitors packed the historic plaza. | 整个夏天，老城广场上挤满了游客。
+
+## computers
+My laptop crashed and I lost the document I was writing. | The notebook computer froze, and the file I'd been typing disappeared. | 我的笔记本电脑死机了，我正在写的文档丢了。
+You need to update the software to fix the security bug. | Install the latest version of the program to patch the vulnerability. | 你需要更新软件来修复这个安全漏洞。
+The website was down for several hours yesterday. | The online service couldn't be reached for much of the previous day. | 这个网站昨天宕机了好几个小时。
+He wrote a program that sorts the files by date. | His code orders the documents chronologically. | 他写了一个按日期给文件排序的程序。
+Hackers stole millions of passwords from the company. | Cybercriminals breached the firm and took a huge number of login credentials. | 黑客从这家公司窃取了数百万个密码。
+The printer is out of ink again. | That machine for making paper copies has run dry of toner once more. | 打印机又没墨了。
+She backs up her photos to the cloud every night. | Each evening, her pictures get copied to remote online storage. | 她每天晚上都把照片备份到云端。
+The new phone has a faster processor and a better camera. | This latest handset's chip runs quicker and it takes sharper pictures. | 新手机的处理器更快，摄像头更好。
+The computer is so slow that it takes ages to start. | This machine is sluggish; booting it up lasts forever. | 这台电脑太慢了，开机要很久。
+I forgot my password and was locked out of my account. | Having lost track of my login secret, I couldn't get into my profile. | 我忘了密码，账户被锁住了。
+
+## family
+My sister is getting married next spring. | My sibling will wed when the flowers bloom next year. | 我姐姐明年春天结婚。
+Our parents argued about money all the time. | Mum and Dad were constantly fighting over finances. | 我们的父母总是为钱吵架。
+The baby cried all night and nobody slept. | The infant wailed until dawn, keeping the whole household awake. | 婴儿哭了一整夜，谁都没睡。
+Grandfather tells the same stories every Christmas. | Each year at Yuletide, Grandpa recounts his usual anecdotes. | 爷爷每年圣诞节都讲同样的故事。
+My brother and I shared a bedroom when we were young. | As kids, my male sibling and I slept in one room together. | 我和哥哥小时候住一个卧室。
+She moved back home to look after her sick mother. | She returned to her parents' house to care for her ill mum. | 她搬回家照顾生病的母亲。
+The whole family gathered for my uncle's funeral. | All our relatives came together to bury Dad's brother. | 全家人都来参加了我叔叔的葬礼。
+Their son just started his first year of school. | The couple's little boy has just begun his education. | 他们的儿子刚上一年级。
+My parents divorced when I was ten. | Mum and Dad separated for good in my tenth year. | 我十岁时父母离婚了。
+We visit our cousins every summer at the lake. | When it's warm each year, we go see the children of our aunt by the water. | 我们每年夏天都去湖边看望表兄妹。
+
+## music
+She plays the piano beautifully. | Her keyboard performances are lovely. | 她钢琴弹得很好。
+The concert was cancelled because the singer was ill. | The show was called off since the vocalist was sick. | 因为歌手生病，音乐会取消了。
+He has been learning the guitar for two years. | For the past twenty-four months, he's been studying how to strum six strings. | 他学吉他已经两年了。
+The band played their new song for the first time. | The group performed its latest track live for the debut. | 乐队第一次演奏了他们的新歌。
+The orchestra performed a symphony by Beethoven. | The philharmonic gave a rendition of one of Ludwig van's big works. | 管弦乐团演奏了一首贝多芬的交响曲。
+I can't stop listening to this album. | This record has been on repeat for me nonstop. | 我停不下来地听这张专辑。
+The choir sang hymns in the cathedral. | Voices of the chorus filled the great church with sacred songs. | 唱诗班在大教堂里唱赞美诗。
+My neighbour practises the drums late at night. | The guy next door bangs on his kit until well after midnight. | 我的邻居深夜还在练鼓。
+The music was so loud that my ears hurt. | The volume of the tunes was painful to hear. | 音乐声太大了，我的耳朵都疼了。
+She wrote the lyrics and her brother composed the melody. | Her sibling came up with the tune, while she penned the words. | 她写了歌词，她哥哥谱了曲。
+
+## school
+The students failed the maths exam. | The pupils didn't pass their arithmetic test. | 学生们数学考试不及格。
+Our teacher gives us too much homework. | The instructor assigns far too many after-class tasks. | 我们老师布置的作业太多了。
+He studied all night for the history test. | He crammed until morning for his quiz on the past. | 他为了历史考试熬夜复习。
+She got a scholarship to study medicine at university. | A grant will pay for her to train as a physician in college. | 她获得了奖学金，去大学学医。
+The library is quiet and full of students reading. | In the hushed book room, many pupils are absorbed in texts. | 图书馆里很安静，满是读书的学生。
+The children learn to read and write in their first year. | Kids pick up literacy at the start of primary education. | 孩子们在一年级学习读书写字。
+He was late for class again and the teacher was angry. | Once more he arrived after the lesson started, and his instructor was furious. | 他上课又迟到了，老师很生气。
+I graduated from college five years ago. | It's been half a decade since I finished my degree. | 我五年前大学毕业。
+The professor explained the theory very clearly. | Our lecturer made the concept easy to understand. | 教授把这个理论讲得很清楚。
+We have to write an essay about climate change. | Our assignment is a paper on global warming. | 我们必须写一篇关于气候变化的论文。
+
+## crime
+The police arrested a man for robbing the bank. | Officers detained a suspect over the heist at the lender. | 警方逮捕了一名抢劫银行的男子。
+Someone broke into our car and stole the radio. | A thief smashed into our vehicle and took the stereo. | 有人撬开我们的车，偷走了收音机。
+The judge sentenced him to ten years in prison. | The court gave him a decade behind bars. | 法官判了他十年监禁。
+The witness lied to the jury. | The person testifying deceived the panel deciding the verdict. | 证人向陪审团撒了谎。
+Her purse was stolen on the crowded train. | A pickpocket took her handbag on the packed subway. | 她的钱包在拥挤的火车上被偷了。
+The lawyer argued that his client was innocent. | The attorney claimed the defendant had done nothing wrong. | 律师辩称他的当事人是无辜的。
+Detectives found fingerprints on the broken window. | Investigators lifted prints from the shattered glass pane. | 侦探在破碎的窗户上发现了指纹。
+He was fined for driving too fast. | He got a ticket for speeding. | 他因为超速被罚款。
+The prisoners escaped by digging a tunnel. | The inmates broke out through a passage they had dug underground. | 囚犯们挖了一条地道逃跑了。
+The murder case was never solved. | Nobody ever found out who committed the killing. | 那起谋杀案一直没破。
