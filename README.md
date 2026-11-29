@@ -222,3 +222,7 @@ From one run of `sad_direction` with 8 hand-written pairs: the plain reply is "A
 - The cache grows with `Tensor::cat`, so each decode step copies the cache. Fine for a few thousand tokens; a preallocated buffer would be faster.
 - With bf16 (the GPU default), re-rotated keys pick up a little rounding error with every move. Use `--dtype f32` when you need splices to be exact.
 - Not implemented: mistral's sliding window, YaRN/dynamic RoPE scaling, weight-level abliteration, and architectures outside the Llama family (Gemma, Phi, GPT-2).
+
+## License
+
+Copyright 2026 Carter Cole. Licensed under the [Apache License, Version 2.0](LICENSE). That covers the code and the hand-written data in `data/`. The models it runs are not included: their weights come from Hugging Face under each model's own licence, on its model page (Qwen3-0.6B and SmolLM2, the defaults here, are Apache-2.0; some others in `:models`, such as Llama 3.2, have their own terms).
