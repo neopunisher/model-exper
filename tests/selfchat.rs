@@ -8,7 +8,7 @@ use std::sync::Arc;
 use candle_core::{DType, Device, Tensor};
 use candle_nn::{VarBuilder, VarMap};
 use model_exper::selfchat::{self, Talk};
-use model_exper::tokens::Template;
+use model_exper::tokens::{DS_END, Template};
 use model_exper::{Config, Flow, Mode, Model, Sampler, Session, Tok, hooks::LogitBias};
 use serde_json::json;
 use tokenizers::Tokenizer;
@@ -117,6 +117,11 @@ fn render(tok: &Tok, turns: &[(&str, &str)], think: bool) -> String {
         s += &match tok.template {
             Template::ChatMl { .. } => format!("<|im_start|>{role}\n{block}{msg}<|im_end|>\n"),
             Template::Llama3 => format!("<|start_header_id|>{role}<|end_header_id|>\n\n{msg}<|eot_id|>"),
+            Template::DeepSeek => match *role {
+                "system" => msg.to_string(),
+                "user" => format!("<｜User｜>{msg}"),
+                _ => format!("<｜Assistant｜>{block}{msg}<｜end▁of▁sentence｜>"),
+            },
             Template::Plain => format!("{role}: {msg}\n"),
         };
     }
@@ -304,4 +309,40 @@ fn self_talk_alternates_turns_and_streams_tokens() {
             }
         }
     }
+}
+
+#[test]
+fn deepseek_template_turns_labels_and_swaps() {
+    let tok = tokenizer(&["<｜begin▁of▁sentence｜>", "<｜User｜>", "<｜Assistant｜>", DS_END, "<think>", "</think>"]);
+    assert_eq!(tok.template, Template::DeepSeek);
+    assert!(tok.thinking && tok.can_think(), "R1 distills think by default");
+    assert!(tok.eos.contains(&tok.id(DS_END).unwrap()));
+    // BOS opens a fresh context (this tokenizer does not add one when encoding).
+    assert_eq!(tok.chat("Hi!", None).unwrap(), "<｜begin▁of▁sentence｜><｜User｜>Hi!<｜Assistant｜><think>\n");
+
+    // A reply is closed before the next user turn; a closed reply or a user turn is not.
+    let replied = tok.encode("<｜User｜>Hi!<｜Assistant｜>Yes.", false).unwrap();
+    assert_eq!(tok.turn("user", "Ok", &replied, true).unwrap(), format!("{DS_END}<｜User｜>Ok<｜Assistant｜><think>\n"));
+    let closed = tok.encode(&format!("<｜User｜>Hi!<｜Assistant｜>Yes.{DS_END}"), false).unwrap();
+    assert_eq!(tok.turn("user", "Ok", &closed, false).unwrap(), "<｜User｜>Ok");
+    let asked = tok.encode("<｜User｜>Hi!", false).unwrap();
+    assert_eq!(tok.turn("user", "Ok", &asked, false).unwrap(), "<｜User｜>Ok");
+    assert_eq!(selfchat::reply_header(&tok, &replied).unwrap(), format!("{DS_END}<｜Assistant｜><think>\n"));
+
+    // Labels, and swapping them twice is the identity.
+    let text = format!("<｜User｜>Hi! Who are you?<｜Assistant｜>I am a helper.{DS_END}<｜User｜>And you?");
+    let ids = tok.encode(&text, false).unwrap();
+    let roles: Vec<String> = selfchat::labels(&tok, &ids).unwrap().into_iter().map(|l| l.role).collect();
+    assert_eq!(roles, ["User", "Assistant", "User"]);
+    let m = model();
+    let mut s = fresh(&m, &tok, &ids);
+    assert_eq!(selfchat::swap_labels(&mut s, &tok, Mode::Exact).unwrap(), 3);
+    assert_eq!(
+        tok.decode(&s.tokens()).unwrap(),
+        format!("<｜Assistant｜>Hi! Who are you?<｜User｜>I am a helper.{DS_END}<｜Assistant｜>And you?")
+    );
+    selfchat::swap_labels(&mut s, &tok, Mode::Exact).unwrap();
+    assert_eq!(s.tokens(), ids);
+    let mut f = fresh(&m, &tok, &ids);
+    assert!(max_diff(&logits(&mut s), &logits(&mut f)) < TOL);
 }

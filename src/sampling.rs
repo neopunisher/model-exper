@@ -109,6 +109,19 @@ pub fn softmax(logits: &[f32], temperature: f32) -> Vec<f32> {
     p
 }
 
+/// Total probability (temperature 1) of the tokens in `ids`, e.g. the stop tokens.
+pub fn prob_of(logits: &[f32], ids: &[u32]) -> f32 {
+    let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    if !max.is_finite() {
+        return 0.0;
+    }
+    let total: f32 = logits.iter().map(|&l| (l - max).exp()).sum();
+    let mut seen = ids.to_vec();
+    seen.sort_unstable();
+    seen.dedup();
+    seen.iter().filter_map(|&i| logits.get(i as usize)).map(|&l| (l - max).exp()).sum::<f32>() / total
+}
+
 /// The k most likely tokens with their probabilities (temperature 1).
 pub fn top_k(logits: &[f32], k: usize) -> Vec<(u32, f32)> {
     let p = softmax(logits, 1.0);

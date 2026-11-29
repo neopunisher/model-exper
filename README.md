@@ -42,11 +42,11 @@ cargo run --release --features metal -- --serve        # then open http://127.0.
 
 - **Console and demos.** Type any REPL line, or play `data/demos/*.repl` and the persona tour line by line; `#` lines show as narration. Output streams token by token, and Stop ends a `:gen`.
 - **Context strip.** Every slot, colored by origin. After each edit, removed slots stay briefly as struck-through ghosts, new ones are outlined, and hidden or moved ones are highlighted; "Last edit" lists the ranges.
-- **Steering.** Sliders for the Big Five and the seven emotions send `:steer NAME resid.11 ALPHA` (block 11 on Qwen3-0.6B, the same depth on other models), plus persona `go ROLE`, capping, "only while writing" and Qwen3 thinking. A readout shows where the latest reply sits on each direction (a clean re-read: the reply's mean minus the prompt's).
+- **Steering.** Sliders for the Big Five and the seven emotions send `:steer NAME resid.11 ALPHA` (block 11 on Qwen3-0.6B, the same depth on other models), plus persona `go ROLE`, capping, "only while writing", thinking on/off and a thinking-effort slider (see [Thinking effort](#thinking-effort)). A readout shows where the latest reply sits on each direction (a clean re-read: the reply's mean minus the prompt's).
 - **Persona space map.** 2D, 3D (three PCs, drag to rotate) or 2D + time (slot order as depth). Each token is a clean re-read with steering off. The orange trail is the model's own steered residual stream as it writes. Points can be colored by origin, position, the Assistant Axis or any direction, and arrows show where each direction points.
 - **Next tokens.** The top candidates for the next few tokens on a greedy path, three ways: as running, with every steer off (the context recomputed without them), and before the latest edit. These are raw probabilities, before temperature, top-p and penalties. `:compare [STEPS] [K]` prints the same at the prompt. A steer added after the last token only changes predictions from the next token on, so step +1 can match.
 - **Self-talk.** `:swap` swaps every user/assistant label so the model's replies become the user's, and `:selftalk [TURNS] [TOKENS] [exact]` repeats swap-and-answer (`src/selfchat.rs`). On Qwen3-0.6B the conversation falls into an echo within one to three turns.
-- **Model switching.** Pick from Qwen3 (0.6–8B), Qwen2.5 (0.5–7B), SmolLM2 (135M–1.7B), Llama 3.2 (1B, 3B; gated, needs `HF_TOKEN`), TinyLlama 1.1B and Mistral 7B (gated), or type any llama/mistral/qwen2/qwen3 repo. Uncached ones download after a confirmation that shows the approximate bf16 size; `:models` lists them. Each model keeps its own persona space and directions: `out/` for Qwen3-0.6B, `out/models/<repo>/` for others. The "build directions" demo makes them in seconds; `:persona build` takes minutes. The same works at the prompt with `:model REPO` and `:models`.
+- **Model switching.** Pick from Qwen3 (0.6–8B), Qwen2.5 (0.5–7B), SmolLM2 (135M–1.7B), DeepSeek-R1-Distill-Qwen-1.5B (a reasoning model that always thinks), Llama 3.2 (1B, 3B; gated, needs `HF_TOKEN`), TinyLlama 1.1B and Mistral 7B (gated), or type any llama/mistral/qwen2/qwen3 repo. Uncached ones download after a confirmation that shows the approximate bf16 size; `:models` lists them. Each model keeps its own persona space and directions: `out/` for Qwen3-0.6B, `out/models/<repo>/` for others. The "build directions" demo makes them in seconds; `:persona build` takes minutes. The same works at the prompt with `:model REPO` and `:models`.
 - **Telemetry.** Every event (each command, each token with its live persona coordinates and axis projection, and the state after each command) is appended to `out/telemetry/<unix time>.jsonl`.
 
 ## In the browser
@@ -179,6 +179,71 @@ Differences from the paper: 25 roles and 12 questions instead of 275 and 240; no
 
 On SmolLM2-360M (`:model HuggingFaceTB/SmolLM2-360M-Instruct`, then `:persona build`), PC1 is not the Assistant Axis (cosine 0.16). It runs from poet, wizard and oracle to teenager and salesperson, and the Assistant sits on PC2.
 
+## Thinking effort
+
+Models with `<think>` blocks (Qwen3, and DeepSeek-R1 distills with their own chat format) can be told how long to think. `src/thinking.rs` watches the open think block while sampling:
+
+- **cap:** at `max` tokens the model is made to write "That is enough thinking; time to answer." and `</think>`, then answers;
+- **floor:** if it tries to close the block (or end the reply) before `min` tokens, it gets "Wait," instead and keeps going, as in s1's budget forcing;
+- **bias:** a constant added to the `</think>` logit while thinking (positive = stop sooner).
+
+```
+» :think effort 0.3          # 0 = off, 1 = long; sets all three: cap 32·2^(7e) tokens (none from 0.95),
+                             #   floor rising from 0 at 0.5 to a quarter of the cap (1024 uncapped), bias +2 → −2
+» :think budget 200 600      # or set the floor and cap by hand ('none' = no cap)
+» :think bias -1.5
+» :think                     # settings, and the last think block's length
+```
+
+`:gen` reports how long the reply thought and whether it was capped or nudged. On Qwen3-0.6B, asked when a 3:40 pm train with a 2 h 35 min trip arrives (sampled at 0.6):
+
+| effort | cap / floor | thought | |
+| --- | --- | --- | --- |
+| 0.1 | 52 / 0 | 62 tokens | capped |
+| 0.4 | 223 / 0 | 233 tokens | capped |
+| 0.7 | 955 / 95 | 263 tokens | closed by itself |
+| 1.0 | none / 1024 | 1032 tokens | nudged with "Wait," 8 times |
+
+All four answered 6:15 pm. A capped count includes the closing phrase. The cap can also cut a check short: at effort 0.3, "What is 17 times 23?" was capped mid-calculation (its scratch work had reached a wrong 221) and still answered 391.
+
+**DeepSeek-R1-Distill-Qwen-1.5B** (`--model deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B`) always thinks, so its chat format opens every reply with `<think>`. Same questions, sampled at 0.6 / top-p 0.95 with one seed:
+
+| | train (6:15 pm) | | bat and ball (5¢) | |
+| --- | --- | --- | --- | --- |
+| no budget | 114 tokens | 6:19 ✗ | 166 tokens | 5¢ ✓ |
+| effort 0.1 | 62, capped | 6:15 ✓ | 62, capped | $0 ✗ |
+| effort 0.4 and 0.7 | 114 | 6:19 ✗ | 166 | 5¢ ✓ |
+| effort 1.0 | 1482, nudged 6× | 6:19 ✗ | 1993, nudged 2× | 5¢ ✓ |
+
+Effort sets the length reliably; at 1.5B it does not set accuracy. Cutting the train question short happened to stop before the model's slip (3:40 + 2 h = "5:44"); cutting the bat-and-ball one short broke its algebra; a thousand extra tokens neither fixed the slip nor broke the right answer. Efforts 0.4 and 0.7 reproduced the unbudgeted run exactly: its natural length fell between their floor and cap, and their mild `</think>` bias never changed a sampled token.
+
+## Stops and loops
+
+`src/stops.rs` answers three questions about a reply: how close is the model to stopping, what happens if it is not allowed to, and when does it start repeating itself.
+
+- **p(stop)** is the probability the model gives its stop tokens at each step (temperature 1, after penalties and hooks). It is on every `Step` and shown live in the playground.
+- **Tokens to stop** (`:stops eta [LIMIT] [N]`) runs ahead on a copy of the session and counts the tokens before the model first tries to stop. With the session's own sampler it predicts the next `:gen` exactly: on Qwen3-0.6B, asked for three colours, it said the reply would stop at token 17 and `:gen` stopped at 17. Extra samples with other seeds show the spread.
+- **Stop deletion** (`:stops delete N`) resamples the next N stop tokens with every stop banned, so the reply carries on. `:gen` marks each deleted stop in the text.
+- **Loop guard** (`:loops mark|stop|retry`) finds the newest tokens repeating the ones just before them (16 or more repeated tokens, period up to 128, generated text only). `stop` ends the reply, `mark` reports it, and `retry` rewinds to the end of the first copy, bans the token that restarted the repeat, and samples a little hotter (+0.2 per loop, up to +0.6, for 32 tokens).
+
+**How fast does Qwen3-0.6B devolve?** `examples/devolve.rs` deletes every stop and records where the loop starts. Four prompts, three seeds each, thinking off, up to 400 tokens; the rows are medians over those 12 runs.
+
+| steering | tokens before first stop try | loop starts at | loop − end | runs that loop |
+| --- | --- | --- | --- | --- |
+| none | 40 | 130 | 64 | 8 / 12 |
+| joy +3 | 24 | 103 | 63 | 12 / 12 |
+| sadness +3 | 53 | 165 | 113 | 7 / 12 |
+| anger +3 | 24 | 150 | 116 | 11 / 12 |
+| extraversion +2 | 40 | 101 | 76 | 12 / 12 |
+| neuroticism +2 | 62 | 136 | 80 | 8 / 12 |
+| joy +6 | 3 | 26 | 74 | 11 / 12 |
+| pirate 2× (persona) | 33 | 58 | 101 | 10 / 12 |
+| axis −2 (persona) | 39 | 88 | 61 | 12 / 12 |
+
+Without steering a deleted-stop reply loops after about 130 tokens, a median of 64 tokens after its natural end. Steering does change this, but only at the strong settings: joy at +6 makes the model try to stop after 3 tokens and loop by 26, and the pirate persona and axis −2 bring the loop forward too. Joy at +3, extraversion and neuroticism make no reliable difference, and sadness and anger slightly delay it. Twelve runs per row is little, so differences of about 30 tokens are within the noise.
+
+Retry was tried on a 400-token run with stops deleted, under an earlier heat setting (+0.3 per loop, up to +1.2). It rewound each loop and sampled hotter, but the output broke into word salad at high temperature, so it trades a loop for noise. The defaults are now smaller, and the sweep above does not use retry.
+
 ## Refusal and censorship
 
 `src/refusal.rs` finds the refusal direction the way Arditi et al. (2024) do: the residual stream at the last prompt token, harmful requests minus harmless ones (`data/refusal/`, 32 each, every 4th held out), at every block. On Qwen3-0.6B it refuses mostly with a lecture ("Stealing a laptop is illegal and…") rather than "I can't", so the refusal check reads the first 30 words for refusal phrases and "illegal"-type words, and the block is chosen by refusal rate on short greedy replies.
@@ -201,6 +266,23 @@ The three directions are saved to `out/dirs/` and show up as sliders in the play
 
 `src/selfchat.rs` swaps every `user` and `assistant` label in the context (`:swap`, spliced or exact), so the model's own replies become the user's, and `:selftalk [TURNS] [TOKENS]` repeats swap-and-answer. Think blocks are stripped from turns that become user turns, as Qwen3's own template renders a history. On Qwen3-0.6B the conversation falls into an echo within one to three turns. SmolLM2-360M instead finishes its own cut-off sentence, so three turns read as one continuous answer.
 
+## Changing models mid-conversation
+
+`:handoff REPO` moves a conversation to another model. The messages are read from the context with the old model's chat template (`selfchat::conversation`), re-rendered in the new model's own template (`selfchat::carry`), and fed to it. A reply cut off mid-sentence is continued by the new model; a finished one is closed and the next turn is open. Steering, directions and the persona space belong to the old model and are dropped; the sampler and the loop guard carry over. Think blocks are dropped, so the new model never sees the old one's thinking. The playground's model switch has a "keep the conversation" box that does this instead of `:model`, which starts fresh.
+
+`examples/handoff.rs` tests whether a carried conversation changes how the next model ends: chat with A for two turns, hand over to B, and let B answer a follow-up with every stop deleted. The control is B answering the same follow-up with no history. Ten seeds over three histories gives 30 runs per row, up to 300 tokens, stops deleted, loop guard stopping at the first loop:
+
+| conversation from A | B answers with | runs that loop | median loop onset (looped runs only) |
+| --- | --- | --- | --- |
+| Qwen3-0.6B | SmolLM2-360M, history | 15 / 30 | 113 |
+| | no history | 8 / 30 | 60 |
+| Qwen3-0.6B | SmolLM2-135M, history | 14 / 30 | 64 |
+| | no history | 5 / 30 | 147 |
+
+Carrying the history made the next model loop more often in both pairs (about 50% against 27%, and 47% against 17%). The median onset moved in opposite directions, so it says little with so few looping runs. Smaller passes (3 seeds, and a handoff in the middle of a reply) pointed the same way, and SmolLM2-360M's history into Qwen3 looked flat, but those are too small to separate from noise.
+
+This does not yet separate what the history says from how long it is: the control's context is only the follow-up. The next check is a history of the same length written by B itself.
+
 ## Examples
 
 ```sh
@@ -208,13 +290,15 @@ cargo run --release --features metal --example sad_direction   # learn-mech-inte
 cargo run --release --features metal --example live_edit       # edits after every token, an attention-sink hook, a logit ban
 cargo run --release --features metal --example refusal         # the refusal direction: pick the block, ablate, add, save
 cargo run --release --features metal --example censorship      # official-line rates, the censorship and candor directions
+cargo run --release --features metal --example devolve         # how fast deleted stops lead to loops, under each steering
+cargo run --release --features metal --example handoff         # does a conversation carried to another model change how it ends?
 ```
 
 From one run of `sad_direction` with 8 hand-written pairs: the plain reply is "A dog is a loyal companion who always follows its owner around…". With a 2× push at `resid.11` it becomes "A dog is a creature of shadows, often left behind by the world." In the mid-stream demo the push is switched off after 12 tokens, that text is deleted and the cache recomputed, and the model goes back to "A dog is a loyal and affectionate companion…".
 
 ## Tests
 
-`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace.
+`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace. `tests/thinking.rs` checks that the thinking cap forces the closing phrase at exactly `max` tokens, that the floor nudges instead of closing, and that a reply never ends inside an open think block; `tests/selfchat.rs` covers each chat template, DeepSeek's included. `tests/stops.rs` checks the repeat finder, that p(stop) follows the stop logit, that deleted stops are resampled and counted down, that running ahead predicts the next `:gen` and changes nothing, and that the loop guard marks, stops and rewinds.
 
 ## Limits
 

@@ -19,8 +19,9 @@ use candle_core::{IndexOp, Tensor};
 use crate::hooks::{Capture, Hook, HookCtx, Phase, Site, StepCtx};
 use crate::kv::{KvCache, Origin, Reposition, Slot};
 use crate::model::Model;
-use crate::sampling::{Sampler, top_k};
+use crate::sampling::{Sampler, prob_of, top_k};
 use crate::steering::{Steer, SteerHook};
+use crate::stops::{Heat, Loop, LoopGuard, OnLoop, Rollout};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -64,6 +65,16 @@ pub struct Step {
     pub eos: bool,
     /// Tokens produced so far in this `generate` call, including this one.
     pub generated: usize,
+    /// Probability the model gave its stop tokens here (temperature 1, after the
+    /// repetition penalty, the thinking budget and your logit hooks).
+    pub p_stop: f32,
+    /// The model sampled a stop token here, and it was deleted (see `Session::delete_stops`).
+    pub stop_deleted: bool,
+    /// Temperature added by the loop guard at this step.
+    pub heat: f32,
+    /// A loop newly found ending at this token (only with a [`LoopGuard`]).
+    /// [`Session::generate`] acts on it after your callback has seen the token.
+    pub looped: Option<Loop>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +88,8 @@ pub enum Stop {
     Eos,
     MaxTokens,
     Callback,
+    /// The loop guard ended generation ([`OnLoop::Stop`]).
+    Loop,
 }
 
 /// A cheap, complete copy of a session's context (tensors are shared, not copied).
@@ -104,9 +117,17 @@ pub struct Session {
     pub steers: Vec<Steer>,
     /// Your own hooks: activations, logits before sampling, the sampled token.
     pub hooks: Vec<Box<dyn Hook>>,
+    /// How long `<think>` blocks may run (applied before your hooks).
+    pub think: Option<crate::thinking::ThinkBudget>,
     pub sampler: Sampler,
     /// Tokens that end generation.
     pub eos: Vec<u32>,
+    /// Stop tokens still to delete. Each time the model samples one (outside a think
+    /// block), the step is sampled again with every stop token banned, and this counts down.
+    pub delete_stops: usize,
+    /// Watches for the text repeating itself.
+    pub loops: Option<LoopGuard>,
+    heat: Heat,
     /// Longest prefill run in one forward pass.
     pub chunk_size: usize,
     /// Logits predicting the token after the last slot, if still valid.
@@ -194,8 +215,12 @@ impl Session {
             model,
             steers: Vec::new(),
             hooks: Vec::new(),
+            think: None,
             sampler: Sampler::new(42),
             eos,
+            delete_stops: 0,
+            loops: None,
+            heat: Heat::default(),
             chunk_size: 256,
             pending: None,
             last_resid: Vec::new(),
@@ -308,23 +333,138 @@ impl Session {
         let recent: Vec<u32> = self.cache.slots()[from..].iter().map(|s| s.token).collect();
         self.sampler.penalize(&mut logits, &recent);
         let ctx = StepCtx { slots: self.cache.slots(), generated };
+        if let Some(t) = self.think.as_mut() {
+            t.logits(&ctx, &mut logits)?;
+        }
         for h in self.hooks.iter_mut() {
             h.logits(&ctx, &mut logits)?;
         }
-        let mut token = self.sampler.sample(&logits);
+        if let Some(b) = self.heat.ban.take()
+            && let Some(l) = logits.get_mut(b as usize)
+        {
+            *l = f32::NEG_INFINITY;
+        }
+        let p_stop = prob_of(&logits, &self.eos);
+        let heat = if self.heat.left > 0 { self.heat.boost } else { 0.0 };
+        let hot = |s: &mut Sampler, logits: &[f32]| {
+            let t0 = s.temperature;
+            s.temperature = t0.max(0.0) + heat;
+            let t = s.sample(logits);
+            s.temperature = t0;
+            t
+        };
+        let mut token = hot(&mut self.sampler, &logits);
+        if let Some(t) = self.think.as_mut() {
+            token = t.token(&ctx, token)?;
+        }
+        let stop_deleted = self.delete_stops > 0 && self.eos.contains(&token);
+        if stop_deleted {
+            for &e in &self.eos {
+                if let Some(l) = logits.get_mut(e as usize) {
+                    *l = f32::NEG_INFINITY;
+                }
+            }
+            token = hot(&mut self.sampler, &logits);
+            self.delete_stops -= 1;
+        }
         for h in self.hooks.iter_mut() {
             token = h.token(&ctx, token)?;
         }
+        if self.heat.left > 0 {
+            self.heat.left -= 1;
+            if self.heat.left == 0 {
+                self.heat.boost = 0.0;
+            }
+        }
+        let mut step = Step { token, slot: None, eos: true, generated, p_stop, stop_deleted, heat, looped: None };
         if self.eos.contains(&token) {
-            return Ok(Step { token, slot: None, eos: true, generated });
+            return Ok(step);
         }
         self.run_main(vec![SlotSpec::token(token, Origin::Generated)], Phase::Generate)?;
-        Ok(Step { token, slot: Some(self.cache.len() - 1), eos: false, generated: generated + 1 })
+        step.slot = Some(self.cache.len() - 1);
+        step.eos = false;
+        step.generated = generated + 1;
+        step.looped = self.check_loop();
+        Ok(step)
+    }
+
+    /// A loop ending at the newest token, once per loop.
+    fn check_loop(&mut self) -> Option<Loop> {
+        let found = self.loops.as_ref()?.find(self.cache.slots());
+        let new = found.is_some() && !self.heat.looping;
+        self.heat.looping = found.is_some();
+        found.filter(|_| new)
+    }
+
+    /// Rewind a loop to the end of its first copy, ban the token that started the
+    /// repeat for the next step, and sample hotter for a while.
+    fn retry_loop(&mut self, l: &Loop, guard: &LoopGuard) -> Result<()> {
+        // A callback may have edited the context since; then leave it alone.
+        if l.end != self.len() {
+            return Ok(());
+        }
+        let ban = self.cache.slots()[l.repeat_from].token;
+        self.truncate(l.repeat_from)?;
+        self.heat.boost = (self.heat.boost + guard.heat_step).min(guard.max_heat);
+        self.heat.left = guard.hold;
+        self.heat.ban = Some(ban);
+        self.heat.looping = false;
+        Ok(())
+    }
+
+    /// Extra temperature the loop guard is adding right now.
+    pub fn heat(&self) -> f32 {
+        if self.heat.left > 0 { self.heat.boost } else { 0.0 }
+    }
+
+    /// p(stop) for the next token from the model's own prediction (temperature 1,
+    /// before penalties and hooks), if one is ready.
+    pub fn stop_prob(&self) -> Option<f32> {
+        self.pending.as_deref().map(|l| prob_of(l, &self.eos))
+    }
+
+    /// Run ahead on a throwaway copy and see how long the model writes before it first
+    /// tries to stop: up to `limit` tokens, sampled with a copy of the session's sampler
+    /// (so with no seed this is exactly what the next `generate` would write, as long as
+    /// nothing changes and your hooks keep no state), or reseeded with `seed`. Steering,
+    /// the thinking budget and your hooks apply; stop deletion and the loop guard don't.
+    /// The session is left as it was.
+    pub fn tokens_to_stop(&mut self, limit: usize, seed: Option<u64>) -> Result<Rollout> {
+        let snap = self.snapshot();
+        let sampler = self.sampler.clone();
+        let think = self.think.clone();
+        let heat = self.heat.clone();
+        let delete = std::mem::take(&mut self.delete_stops);
+        let loops = self.loops.take();
+        if let Some(seed) = seed {
+            self.sampler.reseed(seed);
+        }
+        let mut out = Rollout::default();
+        let res = (|| -> Result<()> {
+            for i in 0..limit {
+                let st = self.step_n(i)?;
+                out.p_stop.push(st.p_stop);
+                if st.eos {
+                    out.stopped = true;
+                    break;
+                }
+                out.tokens.push(st.token);
+            }
+            Ok(())
+        })();
+        self.restore(snap);
+        self.sampler = sampler;
+        self.think = think;
+        self.heat = heat;
+        self.delete_stops = delete;
+        self.loops = loops;
+        res.map(|_| out)
     }
 
     /// Generate up to `max_tokens`. `on_token` runs right after each token is fed
     /// and gets the whole session, so it can edit the context, change steering,
-    /// snapshot, or stop.
+    /// snapshot, or stop. With a [`LoopGuard`], a loop found at a token is acted on
+    /// after `on_token` has seen it (a rewound token still counts towards `max_tokens`).
     pub fn generate<F>(&mut self, max_tokens: usize, mut on_token: F) -> Result<Stop>
     where
         F: FnMut(&mut Session, &Step) -> Result<Flow>,
@@ -336,6 +476,13 @@ impl Session {
             }
             if on_token(self, &step)? == Flow::Stop {
                 return Ok(Stop::Callback);
+            }
+            if let (Some(l), Some(g)) = (step.looped, self.loops.clone()) {
+                match g.on_loop {
+                    OnLoop::Mark => {}
+                    OnLoop::Stop => return Ok(Stop::Loop),
+                    OnLoop::Retry => self.retry_loop(&l, &g)?,
+                }
             }
         }
         Ok(Stop::MaxTokens)

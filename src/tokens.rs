@@ -14,6 +14,8 @@ pub enum Template {
     ChatMl { think: bool },
     /// `<|start_header_id|>role<|end_header_id|>` (Llama 3).
     Llama3,
+    /// `<｜User｜>...<｜Assistant｜>` (DeepSeek-R1 distills). Replies open with `<think>`.
+    DeepSeek,
     /// No chat tokens: `role: message` lines.
     Plain,
 }
@@ -25,7 +27,15 @@ pub struct Tok {
     pub eos: Vec<u32>,
     /// Whether `<think>` blocks are left for the model to fill (Qwen3).
     pub thinking: bool,
+    /// Whether encoding with special tokens already adds a BOS token.
+    adds_bos: bool,
 }
+
+/// DeepSeek's start of text.
+pub const DS_BOS: &str = "<｜begin▁of▁sentence｜>";
+
+/// DeepSeek's end of an assistant turn (also its end of text).
+pub const DS_END: &str = "<｜end▁of▁sentence｜>";
 
 const END_TOKENS: &[&str] = &[
     "<|im_end|>",
@@ -35,6 +45,7 @@ const END_TOKENS: &[&str] = &[
     "<|eom_id|>",
     "</s>",
     "<|end|>",
+    "<｜end▁of▁sentence｜>",
 ];
 
 impl Tok {
@@ -52,7 +63,9 @@ impl Tok {
 
     pub fn new(inner: Tokenizer) -> Self {
         let has = |t: &str| inner.token_to_id(t).is_some();
-        let template = if has("<|im_start|>") {
+        let template = if has("<｜Assistant｜>") {
+            Template::DeepSeek
+        } else if has("<|im_start|>") {
             Template::ChatMl { think: has("<think>") }
         } else if has("<|start_header_id|>") {
             Template::Llama3
@@ -60,7 +73,15 @@ impl Tok {
             Template::Plain
         };
         let eos = END_TOKENS.iter().filter_map(|t| inner.token_to_id(t)).collect();
-        Self { inner, template, eos, thinking: false }
+        // DeepSeek-R1 distills were only trained to think: leave it on for them.
+        let thinking = template == Template::DeepSeek;
+        let adds_bos = inner.encode("", true).is_ok_and(|e| !e.get_ids().is_empty());
+        Self { inner, template, eos, thinking, adds_bos }
+    }
+
+    /// Whether replies can carry `<think>` blocks (Qwen3, DeepSeek-R1 distills).
+    pub fn can_think(&self) -> bool {
+        matches!(self.template, Template::ChatMl { think: true } | Template::DeepSeek)
     }
 
     pub fn inner(&self) -> &Tokenizer {
@@ -173,6 +194,28 @@ impl Tok {
                 s += &format!("<|start_header_id|>{role}<|end_header_id|>\n\n{msg}<|eot_id|>");
                 if reply {
                     s += "<|start_header_id|>assistant<|end_header_id|>\n\n";
+                }
+            }
+            Template::DeepSeek => {
+                // The template writes BOS itself; add it unless encoding will.
+                if context.is_empty() && !self.adds_bos {
+                    s += DS_BOS;
+                }
+                // An assistant reply is closed with <｜end▁of▁sentence｜>; nothing else is.
+                let text = self.decode(context)?;
+                let last_user = text.rfind("<｜User｜>");
+                let last_reply = text.rfind("<｜Assistant｜>");
+                if last_reply > last_user && !tail.ends_with(DS_END) {
+                    s += DS_END;
+                }
+                s += &match role {
+                    "system" => msg.to_string(),
+                    "assistant" => format!("<｜Assistant｜>{msg}{DS_END}"),
+                    _ => format!("<｜User｜>{msg}"),
+                };
+                if reply {
+                    s += "<｜Assistant｜>";
+                    s += if self.thinking { "<think>\n" } else { "<think>\n\n</think>\n\n" };
                 }
             }
             Template::Plain => {

@@ -12,6 +12,9 @@
 //!   KV) or exactly ([`session::Mode::Exact`], everything after the edit is recomputed).
 //! - [`steering`]: activation steering vectors, from contrastive prompts or your own.
 //! - [`tokens::Tok`] and [`repr`]: text <-> token ids <-> embeddings / hidden states.
+//! - [`thinking::ThinkBudget`]: how long a reasoning model thinks (floor, cap, effort).
+//! - [`stops`]: p(stop) at every step, tokens until the model stops, deleting its stop
+//!   token, and a loop guard that rewinds repeats and samples hotter.
 
 pub mod config;
 pub mod hooks;
@@ -27,6 +30,8 @@ pub mod sampling;
 pub mod selfchat;
 pub mod session;
 pub mod steering;
+pub mod stops;
+pub mod thinking;
 pub mod tokens;
 
 pub use config::Config;
@@ -37,4 +42,6 @@ pub use sampling::Sampler;
 pub use selfchat::{Talk, self_talk, swap_labels, swap_roles};
 pub use session::{Flow, Mode, Session, SlotSpec, Snapshot, Step, Stop};
 pub use steering::Steer;
+pub use stops::{Loop, LoopGuard, OnLoop, Rollout};
+pub use thinking::ThinkBudget;
 pub use tokens::Tok;

@@ -98,6 +98,16 @@ fn headers(tok: &Tok, t: &Text) -> Vec<Label> {
                 push(b, e, body);
             }
         }
+        Template::DeepSeek => {
+            for open in ["<｜User｜>", "<｜Assistant｜>"] {
+                for (i, _) in s.match_indices(open) {
+                    let b = i + "<｜".len();
+                    let e = i + open.len() - "｜>".len();
+                    push(b, e, i + open.len());
+                }
+            }
+            out.sort_by_key(|l| l.bytes.start);
+        }
         Template::Plain => {
             let mut line = 0;
             loop {
@@ -118,6 +128,50 @@ fn headers(tok: &Tok, t: &Text) -> Vec<Label> {
     out
 }
 
+/// One message of a conversation as plain text (see [`conversation`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    /// `user`, `assistant`, `system` (lower case, whatever the template calls them).
+    pub role: String,
+    /// The message without its header or closing token. A think block at the start is dropped.
+    pub text: String,
+    /// The turn has no closing token yet: the conversation ends inside this message.
+    pub open: bool,
+}
+
+/// The conversation in `ids` as plain messages, in the template it was written in.
+/// Think blocks are dropped (the next model should not see the last one's thinking).
+pub fn conversation(tok: &Tok, ids: &[u32]) -> Result<Vec<Message>> {
+    let t = Text::new(tok, ids)?;
+    let s = t.text.as_str();
+    let mut out = Vec::new();
+    for h in headers(tok, &t) {
+        let body = think_block(tok, s, h.body).map_or(h.body, |r| r.end);
+        let end = turn_end(tok, s, h.body).max(body);
+        out.push(Message {
+            role: h.role.to_lowercase(),
+            text: s[body..end].trim_start_matches('\n').to_string(),
+            open: end == s.len(),
+        });
+    }
+    Ok(out)
+}
+
+/// Token ids that write `msgs` in `tok`'s template: each message as its turn, and an
+/// open message (the reply cut off mid-way) continued as the assistant's text so far.
+pub fn carry(tok: &Tok, msgs: &[Message]) -> Result<Vec<u32>> {
+    let mut ids: Vec<u32> = Vec::new();
+    for m in msgs {
+        let text = if m.open {
+            reply_header(tok, &ids)? + &m.text
+        } else {
+            tok.turn(&m.role, &m.text, &ids, false)?
+        };
+        ids.extend(tok.encode(&text, ids.is_empty())?);
+    }
+    Ok(ids)
+}
+
 /// Every chat header in `ids`, in order.
 pub fn labels(tok: &Tok, ids: &[u32]) -> Result<Vec<Label>> {
     Ok(headers(tok, &Text::new(tok, ids)?))
@@ -129,6 +183,7 @@ fn turn_end(tok: &Tok, s: &str, body: usize) -> usize {
     let marks: &[&str] = match tok.template {
         Template::ChatMl { .. } => &["<|im_end|>", "<|im_start|>"],
         Template::Llama3 => &["<|eot_id|>", "<|start_header_id|>"],
+        Template::DeepSeek => &[crate::tokens::DS_END, "<｜User｜>", "<｜Assistant｜>"],
         Template::Plain => &["\n"],
     };
     marks.iter().filter_map(|m| s[body..].find(m)).min().map_or(s.len(), |k| body + k)
@@ -137,7 +192,7 @@ fn turn_end(tok: &Tok, s: &str, body: usize) -> usize {
 /// Bytes of a `<think>...</think>` block (and the newlines after it) at the start of
 /// the message beginning at `body`.
 fn think_block(tok: &Tok, s: &str, body: usize) -> Option<Range<usize>> {
-    if !matches!(tok.template, Template::ChatMl { think: true }) || !s[body..].starts_with("<think>") {
+    if !tok.can_think() || !s[body..].starts_with("<think>") {
         return None;
     }
     let end = turn_end(tok, s, body);
@@ -150,6 +205,8 @@ fn swap_name(role: &str) -> Option<&'static str> {
     match role {
         "user" => Some("assistant"),
         "assistant" => Some("user"),
+        "User" => Some("Assistant"),
+        "Assistant" => Some("User"),
         _ => None,
     }
 }
@@ -174,7 +231,7 @@ fn swap(session: &mut Session, tok: &Tok, mode: Mode, strip_think: bool) -> Resu
     for h in headers(tok, &t) {
         let Some(new) = swap_name(&h.role) else { continue };
         edits.push((h.bytes.clone(), new));
-        if strip_think && h.role == "assistant" {
+        if strip_think && h.role.eq_ignore_ascii_case("assistant") {
             if let Some(r) = think_block(tok, &t.text, h.body) {
                 edits.push((r, ""));
             }
@@ -249,6 +306,14 @@ pub fn reply_header(tok: &Tok, context: &[u32]) -> Result<String> {
                 s += "<|eot_id|>";
             }
             s += "<|start_header_id|>assistant<|end_header_id|>\n\n";
+        }
+        Template::DeepSeek => {
+            let text = tok.decode(context)?;
+            if text.rfind("<｜Assistant｜>") > text.rfind("<｜User｜>") && !tail.ends_with(crate::tokens::DS_END) {
+                s += crate::tokens::DS_END;
+            }
+            s += "<｜Assistant｜>";
+            s += if tok.thinking { "<think>\n" } else { "<think>\n\n</think>\n\n" };
         }
         Template::Plain => {
             if !context.is_empty() && !tail.ends_with('\n') {

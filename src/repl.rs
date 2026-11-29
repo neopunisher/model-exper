@@ -29,8 +29,8 @@ use serde_json::{Value, json};
 
 use crate::persona::{self, PersonaData, PersonaSpace};
 use crate::{
-    Flow, Mode, Model, Origin, Reposition, Session, Site, Snapshot, SlotSpec, Steer, Tok,
-    repr, steering,
+    Flow, Loop, LoopGuard, Mode, Model, OnLoop, Origin, Reposition, Session, Site, Snapshot, SlotSpec, Steer,
+    Step, Tok, repr, steering,
 };
 
 // ---------- the sink ----------
@@ -148,6 +148,21 @@ automation (run during :gen, right after a token is made)
 other
   :sample temp=T top_p=P top_k=K rep=R seed=S
   :think on|off           Qwen3 thinking blocks in :chat
+  :think effort E         thinking effort 0..1 (0 = off, 0.5 = medium, 1 = long): sets the next three
+  :think budget MIN MAX   floor and cap on think-block tokens (MAX 'none' = no cap)
+  :think bias B           add B to the </think> logit while thinking (+ = stop sooner)
+  :think                  show the settings and the last think block's length
+  :stops                  p(stop) now, stop deletions left, the loop guard
+  :stops eta [LIMIT] [N]  run ahead (on a copy) and count tokens until the model tries to stop:
+                          sample 1 uses the session's own sampler, so it is what :gen would do;
+                          N > 1 adds runs with other seeds (default limit 256, N 1)
+  :stops delete N         delete the next N stop tokens: each one is resampled with stops banned
+  :loops off|mark|stop|retry [run=R] [period=P] [heat=S] [max=M] [hold=H]
+                          watch for the reply repeating itself (R+ tokens repeated, period up to P);
+                          retry rewinds to the first copy, bans the token that restarted it and
+                          samples S hotter per loop (up to M) for H tokens (default 16 128 0.2 0.6 32)
+  :handoff REPO|DIR [REV] carry the conversation to another model mid-stream: its messages are re-rendered in
+                          the new model's chat template, and an open reply continues there
   :model REPO|DIR [REV]   switch the running model (downloads if not cached); loads its saved directions
                           and persona space (out/ for Qwen/Qwen3-0.6B, else out/models/<repo>/)
   :models                 open models this can run, by family and size, and which are cached
@@ -179,6 +194,9 @@ pub struct Ctx {
     edit_base: Option<(String, Snapshot)>,
     /// A `:gen` that is part-way through, when generation runs in budgeted chunks.
     gen_state: Option<GenState>,
+    /// The latest `:gen` ended on a stop token. The stop is not fed, so the reply
+    /// reads as open in the context; this says it is really finished.
+    reply_ended: bool,
     gen_budget: Option<usize>,
 }
 
@@ -188,6 +206,14 @@ struct GenState {
     done: usize,
     seen: Vec<String>,
     rules: Vec<Rule>,
+    /// Context length when the :gen started (reply offsets are counted from here).
+    start: usize,
+    deleted: usize,
+    /// p(stop) at each sampled token.
+    p_stop: Vec<f32>,
+    loops: Vec<Loop>,
+    rewound: usize,
+    max_heat: f32,
 }
 
 impl Ctx {
@@ -205,6 +231,7 @@ impl Ctx {
             in_gen: false,
             edit_base: None,
             gen_state: None,
+            reply_ended: false,
             gen_budget: None,
         }
     }
@@ -380,7 +407,7 @@ pub fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
         return Ok(false);
     };
     let (cmd, rest) = word(cmdline);
-    if matches!(cmd, "restore" | "undo" | "model") {
+    if matches!(cmd, "restore" | "undo" | "model" | "handoff") {
         c.edit_base = None;
     }
     if MUTATING.contains(&cmd) && !c.in_gen {
@@ -568,6 +595,13 @@ pub fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
         #[cfg(not(feature = "hub"))]
         "model" => bail!("this build can't switch models"),
         #[cfg(feature = "hub")]
+        "handoff" => {
+            let (repo, rev) = word(rest);
+            ensure!(!repo.is_empty(), ":handoff REPO [REVISION]: carry the conversation to another model");
+            ensure!(!c.in_gen, ":handoff can't run inside a rule");
+            handoff(s, c, repo, if rev.trim().is_empty() { "main" } else { rev.trim() })?;
+        }
+        #[cfg(feature = "hub")]
         "model" => {
             let (repo, rev) = word(rest);
             ensure!(!repo.is_empty(), ":model REPO [REVISION]  (:models lists the cached ones)");
@@ -596,7 +630,7 @@ pub fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
                         if let Some(i) = step.slot {
                             let piece = piece_of(s, &c.tok, i)?;
                             out!("{}", c.paint(&piece, Origin::Generated, true));
-                            on_token(s, c, i, &piece)?;
+                            on_token(s, c, step, &piece)?;
                         }
                     }
                 }
@@ -758,7 +792,9 @@ pub fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
             let p = &s.sampler;
             outln!("temp={} top_p={} top_k={} rep={}", p.temperature, p.top_p, p.top_k, p.repeat_penalty);
         }
-        "think" => c.tok.thinking = rest.trim() == "on",
+        "think" => think_cmd(s, c, rest)?,
+        "stops" => stops_cmd(s, c, rest)?,
+        "loops" => loops_cmd(s, rest)?,
         "info" => {
             let m = s.model();
             outln!(
@@ -793,6 +829,66 @@ fn report_dir(c: &Ctx, s: &Session, name: &str, d: &HashMap<Site, Tensor>) -> Re
 
 fn norm(t: &Tensor) -> Result<f32> {
     Ok(t.to_dtype(DType::F32)?.sqr()?.sum_all()?.sqrt()?.to_scalar()?)
+}
+
+fn think_cmd(s: &mut Session, c: &mut Ctx, rest: &str) -> Result<()> {
+    use crate::thinking::ThinkBudget;
+    let p: Vec<&str> = rest.split_whitespace().collect();
+    let fresh = |tok: &Tok| -> Result<ThinkBudget> {
+        ThinkBudget::for_tok(tok)?.context("this model's vocabulary has no <think> tokens")
+    };
+    match p.as_slice() {
+        [] => {}
+        ["on"] => c.tok.thinking = true,
+        ["off"] => {
+            c.tok.thinking = false;
+            s.think = None;
+        }
+        ["effort", e] => {
+            let e: f32 = e.parse().context("effort is a number from 0 to 1")?;
+            if e <= 0.0 {
+                c.tok.thinking = false;
+                s.think = None;
+            } else {
+                s.think = Some(fresh(&c.tok)?.with_effort(e));
+                c.tok.thinking = true;
+            }
+        }
+        ["budget", min, max] => {
+            let mut t = match s.think.take() {
+                Some(t) => t,
+                None => fresh(&c.tok)?,
+            };
+            t.min = min.parse()?;
+            t.max = if *max == "none" { None } else { Some(max.parse()?) };
+            t.effort = None;
+            s.think = Some(t);
+            c.tok.thinking = true;
+        }
+        ["bias", b] => {
+            let mut t = match s.think.take() {
+                Some(t) => t,
+                None => fresh(&c.tok)?,
+            };
+            t.bias = b.parse()?;
+            t.effort = None;
+            s.think = Some(t);
+            c.tok.thinking = true;
+        }
+        _ => bail!(":think on|off | effort E | budget MIN MAX|none | bias B"),
+    }
+    let mode = if c.tok.thinking { "on" } else { "off" };
+    match &s.think {
+        Some(t) => {
+            let last = t
+                .last_block(s.cache().slots())
+                .map(|(n, closed)| format!(" · last think block {n} tokens{}", if closed { "" } else { " (open)" }))
+                .unwrap_or_default();
+            outln!("thinking {mode} · {}{last}", t.describe());
+        }
+        None => outln!("thinking {mode} · no budget"),
+    }
+    Ok(())
 }
 
 fn steer_cmd(s: &mut Session, c: &mut Ctx, rest: &str) -> Result<()> {
@@ -1061,7 +1157,18 @@ fn generate(s: &mut Session, c: &mut Ctx, n: usize) -> Result<()> {
     ensure!(!c.in_gen, ":gen can't run inside a rule");
     ensure!(c.gen_state.is_none(), "a :gen is already running");
     let rules = c.rules.clone();
-    c.gen_state = Some(GenState { left: n, done: 0, seen: vec![String::new(); rules.len()], rules });
+    c.gen_state = Some(GenState {
+        left: n,
+        done: 0,
+        seen: vec![String::new(); rules.len()],
+        rules,
+        start: s.len(),
+        deleted: 0,
+        p_stop: vec![],
+        loops: vec![],
+        rewound: 0,
+        max_heat: 0.0,
+    });
     continue_gen(s, c).map(|_| ())
 }
 
@@ -1075,8 +1182,29 @@ pub fn continue_gen(s: &mut Session, c: &mut Ctx) -> Result<bool> {
     let res = s.generate(k, |s, step| {
         let i = step.slot.context("no slot")?;
         let piece = piece_of(s, &c.tok, i)?;
+        if step.stop_deleted {
+            g.deleted += 1;
+            out!("{}", c.dim("[stop deleted]"));
+        }
         out!("{}", c.paint(&piece, Origin::Generated, true));
-        on_token(s, c, i, &piece)?;
+        on_token(s, c, step, &piece)?;
+        g.p_stop.push(step.p_stop);
+        g.max_heat = g.max_heat.max(step.heat);
+        if let (Some(l), Some(guard)) = (step.looped, s.loops.as_ref()) {
+            let at = l.start.saturating_sub(g.start);
+            let what = match guard.on_loop {
+                OnLoop::Mark => "carrying on".to_string(),
+                OnLoop::Stop => "stopping".to_string(),
+                OnLoop::Retry => {
+                    g.rewound += 1;
+                    let h = (s.heat() + guard.heat_step).min(guard.max_heat);
+                    g.max_heat = g.max_heat.max(h);
+                    format!("rewinding {} tokens, temperature +{h:.1}", l.repeated())
+                }
+            };
+            outln!("\n{}", c.dim(&format!("[loop from +{at}: period {}, {:.1} copies; {what}]", l.period, l.copies())));
+            g.loops.push(l);
+        }
         let count = g.done + step.generated;
         for k in 0..g.rules.len() {
             g.seen[k].push_str(&piece);
@@ -1102,8 +1230,126 @@ pub fn continue_gen(s: &mut Session, c: &mut Ctx) -> Result<bool> {
         return Ok(true);
     }
     outln!();
-    outln!("{}", c.dim(&format!("[{stop:?} · {} slots]", s.len())));
+    let thought = match s.think.as_ref().and_then(|t| t.last_block(s.cache().slots()).map(|b| (b, t))) {
+        Some(((n, closed), t)) => format!(" · thought {n} tokens{}{}", if t.nudges > 0 { format!(", nudged {}x", t.nudges) } else { String::new() }, if t.capped { ", capped" } else if !closed { ", still open" } else { "" }),
+        None => String::new(),
+    };
+    c.reply_ended = stop == crate::Stop::Eos;
+    let ends = gen_endings(s, &g, stop);
+    outln!("{}", c.dim(&format!("[{stop:?} · {} slots{thought}{ends}]", s.len())));
     Ok(false)
+}
+
+/// The end-of-:gen notes on stopping and looping.
+fn gen_endings(s: &Session, g: &GenState, stop: crate::Stop) -> String {
+    let mut out = String::new();
+    let wrote = s.len().saturating_sub(g.start);
+    out += &format!(" · {wrote} tokens");
+    if g.p_stop.len() > wrote {
+        out += &format!(" ({} sampled)", g.p_stop.len());
+    }
+    if g.deleted > 0 {
+        out += &format!(" · deleted the stop {}x", g.deleted);
+    }
+    if s.delete_stops > 0 {
+        out += &format!(" ({} more to delete)", s.delete_stops);
+    }
+    if stop != crate::Stop::Eos
+        && let Some(&last) = g.p_stop.last()
+    {
+        let (at, peak) = g.p_stop.iter().enumerate().fold((0, 0f32), |b, (i, &p)| if p > b.1 { (i, p) } else { b });
+        out += &format!(" · p(stop) now {}, peak {} at +{at}", pct(last), pct(peak));
+    }
+    if let Some(first) = g.loops.first() {
+        out += &format!(" · first loop at +{} (period {})", first.start.saturating_sub(g.start), first.period);
+        if g.rewound > 0 {
+            out += &format!(", rewound {}x, up to +{:.1} temperature", g.rewound, g.max_heat);
+        } else if g.loops.len() > 1 {
+            out += &format!(", {} loops", g.loops.len());
+        }
+    }
+    out
+}
+
+fn pct(p: f32) -> String {
+    if p >= 0.1 { format!("{:.0}%", p * 100.0) } else if p >= 0.001 { format!("{:.1}%", p * 100.0) } else { format!("{:.0e}", p) }
+}
+
+fn stops_cmd(s: &mut Session, c: &mut Ctx, rest: &str) -> Result<()> {
+    let p: Vec<&str> = rest.split_whitespace().collect();
+    match p.as_slice() {
+        [] => {}
+        ["delete", n] => s.delete_stops = n.parse().context(":stops delete N (0 = keep every stop)")?,
+        ["eta", more @ ..] if more.len() <= 2 => {
+            let limit = more.first().map(|x| x.parse()).transpose()?.unwrap_or(256);
+            let n: usize = more.get(1).map(|x| x.parse()).transpose()?.unwrap_or(1).max(1);
+            ensure!(!s.is_empty(), "the context is empty");
+            let mut lens = Vec::new();
+            for k in 0..n {
+                let seed = (k > 0).then(|| 1000 + k as u64);
+                let r = s.tokens_to_stop(limit, seed)?;
+                if k == 0 {
+                    let text = c.tok.decode(&r.tokens)?;
+                    let tail: String = text.chars().rev().take(80).collect::<Vec<_>>().into_iter().rev().collect();
+                    let (peak_at, peak) = r.p_stop.iter().enumerate().fold((0, 0f32), |b, (i, &p)| if p > b.1 { (i, p) } else { b });
+                    if r.stopped {
+                        outln!("tries to stop in {} tokens (this sampler, as :gen would) · p(stop) peaks {} at +{peak_at}", r.tokens.len(), pct(peak));
+                        outln!("{}", c.dim(&format!("  ...{tail:?}")));
+                    } else {
+                        outln!("no stop within {limit} tokens (this sampler) · p(stop) peaks {} at +{peak_at}", pct(peak));
+                    }
+                }
+                lens.push(r.stopped.then_some(r.tokens.len()));
+            }
+            if n > 1 {
+                let fmt: Vec<String> = lens.iter().map(|l| l.map_or(format!(">{limit}"), |l| l.to_string())).collect();
+                let mut got: Vec<usize> = lens.iter().flatten().copied().collect();
+                got.sort_unstable();
+                let median = if got.len() * 2 > n { format!(" · median {}", got[n / 2]) } else { String::new() };
+                outln!("{n} samples: {}{median}", fmt.join(", "));
+            }
+            return Ok(());
+        }
+        _ => bail!(":stops | :stops eta [LIMIT] [SAMPLES] | :stops delete N"),
+    }
+    let now = s.stop_prob().map(pct).unwrap_or_else(|| "–".into());
+    let loops = s.loops.as_ref().map_or("off".to_string(), |g| g.describe());
+    outln!("p(stop) now {now} · deleting the next {} stop tokens · loops: {loops}", s.delete_stops);
+    Ok(())
+}
+
+fn loops_cmd(s: &mut Session, rest: &str) -> Result<()> {
+    let mut words = rest.split_whitespace();
+    let mode = words.next();
+    let on = match mode {
+        None => None,
+        Some("off") => {
+            s.loops = None;
+            None
+        }
+        Some("mark") => Some(OnLoop::Mark),
+        Some("stop") => Some(OnLoop::Stop),
+        Some("retry") => Some(OnLoop::Retry),
+        Some(other) => bail!("unknown loop action {other}: off, mark, stop or retry"),
+    };
+    if let Some(on) = on {
+        let mut g = s.loops.take().unwrap_or_else(|| LoopGuard::new(on));
+        g.on_loop = on;
+        for w in words {
+            let (k, v) = w.split_once('=').context("options look like run=16")?;
+            match k {
+                "run" => g.min_run = v.parse::<usize>()?.max(1),
+                "period" => g.max_period = v.parse::<usize>()?.max(1),
+                "heat" => g.heat_step = v.parse()?,
+                "max" => g.max_heat = v.parse()?,
+                "hold" => g.hold = v.parse()?,
+                _ => bail!("unknown loop option {k}: run, period, heat, max, hold"),
+            }
+        }
+        s.loops = Some(g);
+    }
+    outln!("loops: {}", s.loops.as_ref().map_or("off".to_string(), |g| g.describe()));
+    Ok(())
 }
 
 /// End a paused `:gen` now (the host's Stop between pieces).
@@ -1226,6 +1472,7 @@ const CATALOG: &[Known] = &[
     Known { repo: "HuggingFaceTB/SmolLM2-1.7B-Instruct", family: "SmolLM2", params: 1.7, gated: false, note: "" },
     Known { repo: "meta-llama/Llama-3.2-1B-Instruct", family: "Llama 3.2", params: 1.2, gated: true, note: "Llama 3 RoPE scaling" },
     Known { repo: "meta-llama/Llama-3.2-3B-Instruct", family: "Llama 3.2", params: 3.2, gated: true, note: "" },
+    Known { repo: "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B", family: "DeepSeek-R1 distill", params: 1.8, gated: false, note: "a qwen2 reasoning model that always thinks: try :think effort" },
     Known { repo: "TinyLlama/TinyLlama-1.1B-Chat-v1.0", family: "TinyLlama", params: 1.1, gated: false, note: "plain chat template here (its own is Zephyr-style)" },
     Known { repo: "mistralai/Mistral-7B-Instruct-v0.3", family: "Mistral", params: 7.2, gated: true, note: "plain chat template here (no [INST]); needs about 15 GB" },
 ];
@@ -1320,19 +1567,70 @@ pub fn load_assets(s: &mut Session, c: &mut Ctx) -> Result<()> {
     Ok(())
 }
 
+/// A model directory from a local path (one with a config.json) or the Hugging Face cache.
 #[cfg(feature = "hub")]
+fn resolve_model(repo: &str, revision: &str) -> Result<PathBuf> {
+    let local = Path::new(repo);
+    if local.join("config.json").exists() {
+        return Ok(local.to_path_buf());
+    }
+    outln!("fetching {repo} (downloads into the Hugging Face cache if it isn't there)");
+    crate::load::fetch(repo, revision)
+}
+
+/// `:handoff`: move the conversation to another model mid-stream. The messages are
+/// carried as text, rendered in the new model's own chat template, and fed to it;
+/// an open reply continues where it was cut. Steering, directions and the persona
+/// space belong to the old model and are dropped (the new model's are loaded if it
+/// has them). The sampler and the loop guard carry over.
+#[cfg(feature = "hub")]
+pub fn handoff(s: &mut Session, c: &mut Ctx, repo: &str, revision: &str) -> Result<()> {
+    let mut msgs = crate::selfchat::conversation(&c.tok, &s.tokens())?;
+    if msgs.is_empty() {
+        outln!("no chat turns in the context to carry over: starting fresh");
+        return switch_model(s, c, repo, revision);
+    }
+    if c.reply_ended && let Some(m) = msgs.last_mut() {
+        m.open = false;
+    }
+    let (device, dtype) = (s.model().device().clone(), s.model().dtype());
+    let from = c.model_name.clone();
+    let dir = resolve_model(repo, revision)?;
+    let (mut ns, tok) = open_model(&dir, &device, dtype)?;
+    ns.sampler = s.sampler.clone();
+    ns.loops = s.loops.clone();
+    let ids = crate::selfchat::carry(&tok, &msgs)?;
+    let open = msgs.last().is_some_and(|m| m.open);
+    ns.feed(&ids)?;
+    *s = ns;
+    c.tok = tok;
+    c.model_name = repo.to_string();
+    c.rules.clear();
+    c.snaps.clear();
+    c.undo.clear();
+    c.edit_base = None;
+    c.dirs.clear();
+    c.persona = None;
+    let m = s.model();
+    outln!(
+        "handed {} messages ({} tokens, {}) from {from} to {repo}: {} · {} blocks · {:?}",
+        msgs.len(),
+        ids.len(),
+        if open { "the last reply cut off, continuing it" } else { "ready for the next turn" },
+        m.cfg.model_type,
+        m.n_layers(),
+        m.dtype()
+    );
+    load_assets(s, c)
+}
+
 /// Swap the running model: a fresh session on the new one, keeping the sampler
 /// settings. Steering, rules, snapshots, directions and the persona space belong to
 /// the old model and are dropped; the new model's own are loaded if they exist.
+#[cfg(feature = "hub")]
 pub fn switch_model(s: &mut Session, c: &mut Ctx, repo: &str, revision: &str) -> Result<()> {
     let (device, dtype) = (s.model().device().clone(), s.model().dtype());
-    let local = Path::new(repo);
-    let dir = if local.join("config.json").exists() {
-        local.to_path_buf()
-    } else {
-        outln!("fetching {repo} (downloads into the Hugging Face cache if it isn't there)");
-        crate::load::fetch(repo, revision)?
-    };
+    let dir = resolve_model(repo, revision)?;
     let (mut ns, tok) = open_model(&dir, &device, dtype)?;
     ns.sampler = s.sampler.clone();
     *s = ns;
@@ -1362,7 +1660,8 @@ fn origin_name(o: Origin) -> &'static str {
 
 /// Telemetry for one generated token: where the model's own (steered) residual
 /// stream sits in persona space as it writes it.
-pub fn on_token(s: &Session, c: &Ctx, i: usize, piece: &str) -> Result<()> {
+pub fn on_token(s: &Session, c: &Ctx, step: &Step, piece: &str) -> Result<()> {
+    let i = step.slot.unwrap_or(s.len());
     let mut live = Value::Null;
     if let Some((_, sp)) = &c.persona {
         if let Some(h) = s.last_residuals().get(sp.layer) {
@@ -1371,7 +1670,13 @@ pub fn on_token(s: &Session, c: &Ctx, i: usize, piece: &str) -> Result<()> {
             live = json!({"pc": pc, "axis": sp.axis_projection(h)?});
         }
     }
-    emit(|| json!({"t": "token", "i": i, "piece": piece, "live": live, "slots": s.len()}));
+    let looped = step.looped.map(|l| json!({"period": l.period, "start": l.start, "repeat_from": l.repeat_from, "end": l.end}));
+    emit(|| {
+        json!({
+            "t": "token", "i": i, "piece": piece, "live": live, "slots": s.len(),
+            "p_stop": step.p_stop, "stop_deleted": step.stop_deleted, "heat": step.heat, "loop": looped,
+        })
+    });
     Ok(())
 }
 
@@ -1515,7 +1820,12 @@ pub fn state(s: &Session, c: &Ctx) -> Result<Value> {
         "next_pos": s.cache().next_pos(),
         "kv_mb": s.cache().memory_bytes() as f64 / 1e6,
         "thinking": c.tok.thinking,
-        "can_think": matches!(c.tok.template, crate::tokens::Template::ChatMl { think: true }),
+        "think_effort": s.think.as_ref().and_then(|t| t.effort),
+        "think_budget": s.think.as_ref().map(|t| t.describe()),
+        "can_think": c.tok.can_think(),
+        "p_stop": s.stop_prob(),
+        "delete_stops": s.delete_stops,
+        "loops": s.loops.as_ref().map(|g| match g.on_loop { OnLoop::Mark => "mark", OnLoop::Stop => "stop", OnLoop::Retry => "retry" }),
         "sampler": {"temp": s.sampler.temperature, "top_p": s.sampler.top_p, "top_k": s.sampler.top_k},
         "model": c.model_name,
     }))

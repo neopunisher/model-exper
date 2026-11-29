@@ -6,6 +6,12 @@
       "runtimeExecutable": "cargo",
       "runtimeArgs": ["run", "--release", "--features", "metal", "--", "--serve", "127.0.0.1:8077"],
       "port": 8077
+    },
+    {
+      "name": "playground-8078",
+      "runtimeExecutable": "cargo",
+      "runtimeArgs": ["run", "--release", "--features", "metal", "--", "--serve", "127.0.0.1:8078"],
+      "port": 8078
     }
   ]
 }

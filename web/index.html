@@ -82,6 +82,8 @@ select { background: var(--surface-2); border: 1px solid var(--border); border-r
 .chip.removed { background: var(--critical-bg); color: var(--critical); text-decoration: line-through; transition: opacity 1.5s; }
 .chip.hl { outline: 2px solid var(--series-2); }
 .chip .ix { color: var(--text-muted); font-size: 10px; vertical-align: super; }
+.stopmark { color: var(--critical); font-size: 10px; vertical-align: super; padding: 0 1px; }
+#pstop { font-variant-numeric: tabular-nums; min-width: 4.5em; display: inline-block; }
 .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
 .legend span { display: inline-flex; gap: 5px; align-items: center; }
 .sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
@@ -141,6 +143,7 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
         <select id="model-sel" title="cached models this can run"></select>
         <input type="text" id="model-in" placeholder="or any repo, e.g. Qwen/Qwen3-1.7B" style="flex:1">
         <button id="model-go">Switch</button>
+        <label class="check" title="hand the conversation to the new model: its messages are re-rendered in that model's chat template and an open reply continues there (:handoff). Off = a fresh start (:model)."><input type="checkbox" id="model-keep" checked> keep the conversation</label>
       </div>
       <div class="small" id="model-note" style="margin-top:6px"></div>
     </section>
@@ -173,6 +176,12 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
         <button data-cmd=":swap" title="swap every user/assistant label">swap roles</button>
         <button data-cmd=":selftalk 3 60" title="swap, answer, repeat: 3 turns of up to 60 tokens">self-talk ×3</button>
       </div>
+      <div class="row" style="margin-top:6px">
+        <span class="small" title="the probability the model gives its stop tokens for the next token (live while writing)">p(stop) <b id="pstop">–</b></span>
+        <button data-cmd=":stops eta 256 4" title="run ahead on a copy and count the tokens until the model tries to stop: once with the session's own sampler (what :gen would write) and with 3 other seeds">tokens to stop</button>
+        <label class="check" title="delete the next N stop tokens: each one is resampled with every stop token banned (:stops delete N)">delete stops <input type="number" id="del-stops" min="0" max="99999" value="0" style="width:60px"></label>
+        <label class="check" title="what to do when the reply starts repeating itself (:loops)">loops <select id="loops"><option value="off">off</option><option value="mark">mark</option><option value="stop">stop</option><option value="retry">rewind + hotter</option></select></label>
+      </div>
     </section>
   </div>
   <div class="col">
@@ -189,7 +198,9 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
       </div>
       <div class="row" style="margin-top:6px">
         <label class="check"><input type="checkbox" id="writing"> only while writing</label>
-        <label class="check"><input type="checkbox" id="think"> Qwen3 thinking</label>
+        <label class="check"><input type="checkbox" id="think"> thinking</label>
+        <label class="check" id="effort-wrap" title="thinking effort: caps, floors and biases how long a &lt;think&gt; block runs (0 = off)">effort
+          <input type="range" id="effort" min="0" max="1" step="0.05" value="0.5" style="width:96px"><output id="effort-v" class="small">–</output></label>
         <button data-cmd=":steer clear">clear all steering</button>
       </div>
     </section>
@@ -310,7 +321,8 @@ function onEvent(ev, entry, isGen) {
     case "took": entry.secs.textContent = `  ${ev.secs.toFixed(2)}s`; break;
     case "token":
       live.push({ i: ev.i, piece: ev.piece, pc: ev.live?.pc, axis: ev.live?.axis });
-      setStatus(`writing · ${live.length} tokens · ${ev.slots} slots`);
+      $("pstop").textContent = pct(ev.p_stop);
+      setStatus(`writing · ${live.length} tokens · ${ev.slots} slots · p(stop) ${pct(ev.p_stop)}${ev.heat ? ` · +${ev.heat.toFixed(1)} temperature` : ""}`);
       appendLiveChip(ev); schedule(); break;
     case "state": applyState(ev, isGen); break;
   }
@@ -406,9 +418,11 @@ function renderStrip() {
   const hidden = st.slots.filter((t) => !t.vis).length;
   $("ctx-hint").textContent = `${st.slots.length} slots${hidden ? ` · ${hidden} hidden` : ""} · hover a token to find it on the map`;
 }
+function pct(p) { return p == null ? "–" : p >= 0.1 ? `${(p * 100).toFixed(0)}%` : p >= 0.001 ? `${(p * 100).toFixed(1)}%` : p.toExponential(0); }
 function appendLiveChip(ev) {
   const strip = $("strip");
   if (strip.querySelector(".empty")) strip.innerHTML = "";
+  if (ev.stop_deleted) strip.insertAdjacentHTML("beforeend", `<span class="stopmark" title="the model tried to stop here; the stop was deleted">⏎✕</span>`);
   strip.insertAdjacentHTML("beforeend", chipHTML({ piece: ev.piece, origin: "gen", vis: true }, ev.i));
   strip.scrollTop = strip.scrollHeight;
 }
@@ -782,6 +796,18 @@ function renderControls() {
   $("cap-go").textContent = capped ? "uncap" : "cap";
   $("think").checked = !!st.thinking;
   $("think").closest("label").style.display = st.can_think ? "" : "none";
+  $("effort-wrap").style.display = st.can_think ? "" : "none";
+  $("effort").disabled = busy;
+  if (document.activeElement !== $("effort")) {
+    const e = st.think_effort ?? (st.thinking ? null : 0);
+    if (e !== null) $("effort").value = e;
+    $("effort-v").textContent = e === null ? (st.think_budget ? "custom" : "–") : (e <= 0 ? "off" : Number(e).toFixed(2));
+  }
+  $("effort-wrap").title = st.think_budget || "thinking effort: caps, floors and biases how long a <think> block runs (0 = off)";
+  if (!busy) $("pstop").textContent = pct(st.p_stop);
+  if (document.activeElement !== $("del-stops")) $("del-stops").value = st.delete_stops ?? 0;
+  $("loops").value = st.loops || "off";
+  $("del-stops").disabled = $("loops").disabled = busy;
   // Color options follow the loaded directions.
   const opts = [["origin", "origin"], ["position", "position in context"], ...(st.persona ? [["axis", "Assistant Axis"]] : []), ...dirs.map((d) => [`dir:${d.name}`, d.name])];
   const okey = opts.map((o) => o[0]).join(",");
@@ -804,7 +830,7 @@ function renderControls() {
   $("model-note").textContent = api.browser
     ? `${st.model} · ${st.n_layers} blocks, running in this tab on WebAssembly (CPU); the weights came from Hugging Face and nothing you type leaves the page`
     : `running ${st.model} · ${st.n_layers} blocks · assets in ${st.assets}/ · switching clears steering, rules and snapshots`;
-  for (const id of ["model-sel", "model-in", "model-go"]) $(id).disabled = busy;
+  for (const id of ["model-sel", "model-in", "model-go", "model-keep"]) $(id).disabled = busy;
 }
 async function setDir(name, a) {
   const s = parseSteers().find((x) => x.name === dirKey(name));
@@ -820,6 +846,10 @@ $("cap-go").onclick = async () => {
   for (const i of caps) await run(`:steer rm ${i}`);
 };
 $("think").onchange = () => !busy && run(`:think ${$("think").checked ? "on" : "off"}`);
+$("effort").oninput = () => { const v = Number($("effort").value); $("effort-v").textContent = v <= 0 ? "off" : v.toFixed(2); };
+$("effort").onchange = () => !busy && run(`:think effort ${$("effort").value}`);
+$("del-stops").onchange = () => !busy && run(`:stops delete ${Math.max(0, Math.floor(Number($("del-stops").value) || 0))}`);
+$("loops").onchange = () => !busy && run(`:loops ${$("loops").value}`);
 $("model-go").onclick = () => {
   if (busy) return;
   const repo = $("model-in").value.trim() || $("model-sel").value;
@@ -831,7 +861,8 @@ $("model-go").onclick = () => {
     const note = known?.note ? `\n\n${known.note}` : "";
     if (!confirm(`${repo} is not in the Hugging Face cache. Switching downloads its weights first, ${size} in bf16.${gate}${note}\n\nContinue?`)) return;
   }
-  $("model-in").value = ""; run(`:model ${repo}`);
+  $("model-in").value = "";
+  run(`${$("model-keep").checked ? ":handoff" : ":model"} ${repo}`);
 };
 $("model-sel").onchange = () => {
   $("model-in").value = "";
