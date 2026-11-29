@@ -45,9 +45,22 @@
 //!    finding a sentence's paraphrase or translation within one model, and finding it
 //!    in another model through a rotation or ridge map fitted on the step-1 corpus.
 //!
+//! 8. **Hub** (`--hub`): one canonical space every model rotates into, so topics and
+//!    directions are defined once and rotated out into any model. A consensus hub is
+//!    fitted by generalised Procrustes (each model's centred, unit-spread features at
+//!    `--hub-depth` rotated onto their common mean, repeatedly) at each `--hub-dim`;
+//!    the first model's own space is the other hub. On the meanings sentences: finding
+//!    one model's paraphrase or translation from another's English through each hub
+//!    against a direct rotation, and k-means topics fitted in the hub on the first
+//!    model's English, with how often each model's version of a sentence lands in the
+//!    same topic, in the hub and with the topics rotated out into the model's own
+//!    space. Rotations and each model's hub coordinates of the meanings sentences
+//!    (bertopic-rs fixture format) go to out/platonic/hub/.
+//!
 //! cargo run --release --features metal --example platonic -- [--models qwen06,smol135,smol360,r1]
 //!     [--random smol135|none] [--k 10] [--skip 1] [--from qwen06] [--to smol360]
-//!     [--steer joy,sadness] [--strength 3] [--meanings] [--min-free 30]
+//!     [--steer joy,sadness] [--strength 3] [--meanings] [--hub] [--hub-depth 0.75]
+//!     [--hub-dim 256,512,960] [--min-free 30]
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -59,8 +72,10 @@ use anyhow::{Result, ensure};
 use candle_core::{DType, Device, Tensor};
 use candle_nn::{VarBuilder, VarMap};
 use model_exper::repl::{assets_dir, steer_block};
+use model_exper::align;
 use model_exper::{Config, Flow, Model, Sampler, Session, Site, Steer, Tok, load, steering};
-use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+use nalgebra::{DMatrix, DVector};
+use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 const BIG5: [&str; 5] = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"];
 const PROMPT: &str = "Write two sentences about a dog.";
@@ -672,29 +687,180 @@ fn rows_of(x: &Tensor, r: Range<usize>) -> Result<Mat> {
     Ok(x.narrow(0, r.start, r.len())?.to_dtype(DType::F64)?.to_vec2()?)
 }
 
-/// Share of item i's queries whose nearest candidate is candidate i, by cosine after
-/// centring each set on its own mean (which takes out a language's or a map's offset).
-fn top1(q: &Mat, c: &Mat) -> f64 {
-    let unit_centred = |m: &Mat| -> Mat {
-        let mu = mean(&m.iter().collect::<Vec<_>>());
-        m.iter()
-            .map(|r| {
-                let v = sub(r, &mu);
-                let n = norm(&v).max(1e-12);
-                v.into_iter().map(|x| x / n).collect()
-            })
-            .collect()
-    };
-    let (q, c) = (unit_centred(q), unit_centred(c));
-    let hits = q
-        .iter()
-        .enumerate()
-        .filter(|(i, p)| {
-            let own = dot(p, &c[*i]);
-            c.iter().all(|r| dot(p, r) <= own)
+/// Rows scaled to unit length, after centring on their mean if `centre`.
+fn unit_rows(m: &Mat, centre: bool) -> Mat {
+    let mu = if centre { mean(&m.iter().collect::<Vec<_>>()) } else { vec![0.0; m[0].len()] };
+    m.iter()
+        .map(|r| {
+            let v = sub(r, &mu);
+            let n = norm(&v).max(1e-12);
+            v.into_iter().map(|x| x / n).collect()
         })
-        .count();
-    hits as f64 / q.len() as f64
+        .collect()
+}
+
+/// For each query, its nearest candidate by cosine after centring each set on its own
+/// mean (which takes out a language's or a map's offset).
+fn nearest(q: &Mat, c: &Mat) -> Vec<usize> {
+    let (q, c) = (unit_rows(q, true), unit_rows(c, true));
+    q.iter()
+        .map(|p| (0..c.len()).max_by(|&a, &b| dot(p, &c[a]).total_cmp(&dot(p, &c[b]))).unwrap_or(0))
+        .collect()
+}
+
+// ---------- topics ----------
+
+/// Spherical k-means on unit rows (cosine), from k-means++ starts; the best of
+/// `restarts` runs by total similarity to the centroids.
+fn kmeans(x: &Mat, k: usize, restarts: u64) -> Vec<usize> {
+    let n = x.len();
+    let mut best = (f64::MIN, vec![0; n]);
+    for seed in 0..restarts {
+        let mut rng = StdRng::seed_from_u64(1000 + seed);
+        let mut cents: Mat = vec![x[rng.random_range(0..n)].clone()];
+        while cents.len() < k {
+            let d: Vec<f64> = x
+                .iter()
+                .map(|r| cents.iter().map(|c| 1.0 - dot(r, c)).fold(f64::MAX, f64::min).max(0.0).powi(2))
+                .collect();
+            let mut t = rng.random::<f64>() * d.iter().sum::<f64>();
+            let mut pick = n - 1;
+            for (i, di) in d.iter().enumerate() {
+                if t < *di {
+                    pick = i;
+                    break;
+                }
+                t -= di;
+            }
+            cents.push(x[pick].clone());
+        }
+        let mut labels = vec![usize::MAX; n];
+        for _ in 0..100 {
+            let new: Vec<usize> = x
+                .iter()
+                .map(|r| (0..k).max_by(|&a, &b| dot(r, &cents[a]).total_cmp(&dot(r, &cents[b]))).unwrap_or(0))
+                .collect();
+            if new == labels {
+                break;
+            }
+            labels = new;
+            for (c, cent) in cents.iter_mut().enumerate() {
+                let members: Vec<&Vec<f64>> = x.iter().zip(&labels).filter(|(_, l)| **l == c).map(|(r, _)| r).collect();
+                if !members.is_empty() {
+                    let m = mean(&members);
+                    let nm = norm(&m).max(1e-12);
+                    *cent = m.into_iter().map(|v| v / nm).collect();
+                }
+            }
+        }
+        let score: f64 = x.iter().zip(&labels).map(|(r, &l)| dot(r, &cents[l])).sum();
+        if score > best.0 {
+            best = (score, labels);
+        }
+    }
+    best.1
+}
+
+/// Counts of each (a, b) label pair, and of each label on either side.
+fn contingency(a: &[usize], b: &[usize]) -> (HashMap<(usize, usize), f64>, HashMap<usize, f64>, HashMap<usize, f64>) {
+    let (mut ab, mut ca, mut cb) = (HashMap::new(), HashMap::new(), HashMap::new());
+    for (&x, &y) in a.iter().zip(b) {
+        *ab.entry((x, y)).or_insert(0.0) += 1.0;
+        *ca.entry(x).or_insert(0.0) += 1.0;
+        *cb.entry(y).or_insert(0.0) += 1.0;
+    }
+    (ab, ca, cb)
+}
+
+/// Normalised mutual information (arithmetic mean of the entropies).
+fn nmi(a: &[usize], b: &[usize]) -> f64 {
+    let n = a.len() as f64;
+    let (ab, ca, cb) = contingency(a, b);
+    let h = |c: &HashMap<usize, f64>| -c.values().map(|&v| v / n * (v / n).ln()).sum::<f64>();
+    let mi: f64 = ab.iter().map(|(&(x, y), &v)| v / n * (v * n / (ca[&x] * cb[&y])).ln()).sum();
+    let hm = (h(&ca) + h(&cb)) / 2.0;
+    if hm <= 0.0 { 0.0 } else { mi / hm }
+}
+
+/// Adjusted Rand index.
+fn ari(a: &[usize], b: &[usize]) -> f64 {
+    let c2 = |v: f64| v * (v - 1.0) / 2.0;
+    let (ab, ca, cb) = contingency(a, b);
+    let (sab, sa, sb) = (
+        ab.values().map(|&v| c2(v)).sum::<f64>(),
+        ca.values().map(|&v| c2(v)).sum::<f64>(),
+        cb.values().map(|&v| c2(v)).sum::<f64>(),
+    );
+    let expect = sa * sb / c2(a.len() as f64);
+    let most = (sa + sb) / 2.0;
+    if most == expect { 0.0 } else { (sab - expect) / (most - expect) }
+}
+
+/// TF-IDF bags of words, the representation classical topic models (LDA, LSI, NMF)
+/// work from: content words for English, single characters for Chinese.
+fn bag_of_words(texts: &[&String]) -> Mat {
+    let cjk = |c: char| ('\u{4e00}'..='\u{9fff}').contains(&c);
+    let tokens = |t: &str| -> Vec<String> {
+        if t.chars().any(cjk) {
+            t.chars().filter(|&c| cjk(c)).map(String::from).collect()
+        } else {
+            content_words(t).into_iter().collect()
+        }
+    };
+    let docs: Vec<Vec<String>> = texts.iter().map(|t| tokens(t)).collect();
+    let mut vocab: HashMap<&str, usize> = HashMap::new();
+    let mut df: Vec<f64> = vec![];
+    for d in &docs {
+        for w in d.iter().collect::<HashSet<_>>() {
+            let i = *vocab.entry(w.as_str()).or_insert_with(|| {
+                df.push(0.0);
+                df.len() - 1
+            });
+            df[i] += 1.0;
+        }
+    }
+    let n = docs.len() as f64;
+    docs.iter()
+        .map(|d| {
+            let mut v = vec![0.0; df.len()];
+            for w in d {
+                let i = vocab[w.as_str()];
+                v[i] += (n / df[i]).ln();
+            }
+            v
+        })
+        .collect()
+}
+
+/// One representation's clusterings: the English alone, then the English together with
+/// each other version (each version centred on its own mean when `centre`).
+struct TopicScores {
+    en_nmi: f64,
+    en_ari: f64,
+    /// Per other version: NMI of the joint clustering, and the share of sentences
+    /// whose other version lands in their cluster.
+    joint: Vec<(f64, f64)>,
+}
+
+fn topic_scores(versions: &[Mat], topic: &[usize], k: usize, centre: bool) -> TopicScores {
+    let en = unit_rows(&versions[0], centre);
+    let labels = kmeans(&en, k, 10);
+    let joint = versions[1..]
+        .iter()
+        .map(|other| {
+            let both: Mat = en.iter().cloned().chain(unit_rows(other, centre)).collect();
+            let l = kmeans(&both, k, 10);
+            let n = en.len();
+            let truth: Vec<usize> = topic.iter().chain(topic).cloned().collect();
+            (nmi(&l, &truth), (0..n).filter(|&i| l[i] == l[n + i]).count() as f64 / n as f64)
+        })
+        .collect();
+    TopicScores { en_nmi: nmi(&labels, topic), en_ari: ari(&labels, topic), joint }
+}
+
+/// Share of queries whose nearest candidate is their own.
+fn top1(q: &Mat, c: &Mat) -> f64 {
+    nearest(q, c).iter().enumerate().filter(|(i, j)| i == *j).count() as f64 / q.len() as f64
 }
 
 fn purity(nb: &[Vec<u32>], topic: &[usize]) -> f64 {
@@ -837,6 +1003,78 @@ fn meaning_test(base: usize, m: &Meanings, feats: &[Feats], trained: usize, k: u
         }
     }
 
+    // Topics: cluster each representation and compare with the hand-labelled topics.
+    let kt = m.topics.len();
+    println!(
+        "\n## Topics found by clustering (spherical k-means, k = {kt}) against the {kt} hand-labelled topics\n"
+    );
+    println!("NMI and ARI: 1 = exactly the hand topics, about 0 = unrelated. \"together\": the share of sentences whose");
+    println!("paraphrase (translation) lands in their cluster when both versions are clustered at once.\n");
+    println!(
+        "{:<26} {:>6} {:>6}   {:>8} {:>8}   {:>8} {:>8}",
+        "", "en NMI", "ARI", "+para NMI", "together", "+zh NMI", "together"
+    );
+    let row = |label: String, t: &TopicScores| {
+        println!(
+            "{label:<26} {:>6.2} {:>6.2}   {:>9.2} {:>7.0}%   {:>8.2} {:>7.0}%",
+            t.en_nmi,
+            t.en_ari,
+            t.joint[0].0,
+            100.0 * t.joint[0].1,
+            t.joint[1].0,
+            100.0 * t.joint[1].1
+        )
+    };
+    let all_texts: Vec<&String> = m.texts.iter().flatten().collect();
+    let bags = bag_of_words(&all_texts);
+    let bag_versions: Vec<Mat> = (0..VERSIONS.len()).map(|v| bags[v * n..(v + 1) * n].to_vec()).collect();
+    row("bag of words (TF-IDF)".into(), &topic_scores(&bag_versions, &m.topic, kt, false));
+    let mut best_sites = vec![];
+    for f in feats {
+        let per_layer: Vec<f64> = f
+            .x
+            .iter()
+            .map(|x| Ok(nmi(&kmeans(&unit_rows(&rows_of(x, span(0))?, true), kt, 10), &m.topic)))
+            .collect::<Result<_>>()?;
+        let (bi, _) = best_of(&per_layer);
+        for site in if bi == 0 { vec![0] } else { vec![0, bi] } {
+            let versions: Vec<Mat> = (0..VERSIONS.len()).map(|v| rows_of(&f.x[site], span(v))).collect::<Result<_>>()?;
+            row(format!("{} {} ({:.0}%)", f.name, site_of(site), depth(site, f.x.len())), &topic_scores(&versions, &m.topic, kt, true));
+        }
+        best_sites.push((bi, per_layer));
+    }
+    println!("\nEnglish NMI at every layer (x100):");
+    for (f, (_, per_layer)) in feats.iter().zip(&best_sites) {
+        println!("  {:<14} {}", f.name, profile(per_layer));
+    }
+    // How one model's clusters lie over the hand topics.
+    let fq = feats[..trained].iter().position(|f| f.name == from).unwrap_or(0);
+    let site = best_sites[fq].0;
+    let labels = kmeans(&unit_rows(&rows_of(&feats[fq].x[site], span(0))?, true), kt, 10);
+    println!("\n{}'s clusters at {} over the hand topics (sentences outside a cluster's main topic listed):", feats[fq].name, site_of(site));
+    let mut order: Vec<usize> = (0..kt).collect();
+    let main_topic = |c: usize| -> (usize, usize) {
+        let mut counts = vec![0; kt];
+        (0..n).filter(|&i| labels[i] == c).for_each(|i| counts[m.topic[i]] += 1);
+        let (t, &most) = counts.iter().enumerate().max_by_key(|&(_, &v)| v).unwrap_or((0, &0));
+        (t, most)
+    };
+    order.sort_by_key(|&c| main_topic(c).0);
+    for c in order {
+        let members: Vec<usize> = (0..n).filter(|&i| labels[i] == c).collect();
+        if members.is_empty() {
+            continue;
+        }
+        let mut counts: Vec<(usize, usize)> = (0..kt).map(|t| (t, members.iter().filter(|&&i| m.topic[i] == t).count())).filter(|x| x.1 > 0).collect();
+        counts.sort_by_key(|x| std::cmp::Reverse(x.1));
+        let mix: Vec<String> = counts.iter().map(|(t, c)| format!("{} {c}", m.topics[*t])).collect();
+        println!("  cluster of {:>2}: {}", members.len(), mix.join(", "));
+        let main = counts[0].0;
+        for &i in members.iter().filter(|&&i| m.topic[i] != main) {
+            println!("      [{}] {}", m.topics[m.topic[i]], m.texts[0][i]);
+        }
+    }
+
     // Retrieval across models through maps fitted on the corpus (same text on both sides).
     let Some(fi) = feats[..trained].iter().position(|f| f.name == from) else {
         println!("\n--from {from} is not among the models; no maps.");
@@ -891,6 +1129,390 @@ fn meaning_test(base: usize, m: &Meanings, feats: &[Feats], trained: usize, k: u
             eprintln!("  maps in {:.1?}", t0.elapsed());
         }
     }
+
+    // Examples: sentences the maps found and missed, and one sentence's neighbours.
+    let Some(b) = (0..trained).find(|&b| b != fi) else { return Ok(()) };
+    let (fa, fb) = (&feats[fi], &feats[b]);
+    let mid = |f: &Feats| (0.5 * (f.x.len() - 1) as f64).round() as usize;
+    let (sa, sb) = (mid(fa), mid(fb));
+    let fit = |sa: usize, sb: usize| -> Result<Rotation> {
+        let (xa, xb) = (rows_of(&fa.x[sa], 0..base)?, rows_of(&fb.x[sb], 0..base)?);
+        Rotation::fit(&pick(&xa, &all), &pick(&xb, &all))
+    };
+    let (rot, flat) = (fit(sa, sb)?, fit(0, 0)?);
+    let found = |map: &Rotation, sa: usize, sb: usize, v: usize| -> Result<Vec<usize>> {
+        let q: Mat = rows_of(&fa.x[sa], span(0))?.iter().map(|x| map.map_dir(x)).collect();
+        Ok(nearest(&q, &rows_of(&fb.x[sb], span(v))?))
+    };
+    let topic = |i: usize| &m.topics[m.topic[i]];
+    for v in 1..VERSIONS.len() {
+        let (deep, shallow) = (found(&rot, sa, sb, v)?, found(&flat, 0, 0, v)?);
+        println!(
+            "\n## Examples: {}'s English rotated into {} reading the {} ({} -> {}; and embed -> embed)",
+            fa.name,
+            fb.name,
+            if v == 1 { "paraphrases" } else { "translations" },
+            site_of(sa),
+            site_of(sb)
+        );
+        println!("\nfound at depth, missed by the embeddings-only rotation:");
+        let mut seen = HashSet::new();
+        for i in (0..n).filter(|&i| deep[i] == i && shallow[i] != i) {
+            if seen.len() < 5 && seen.insert(m.topic[i]) {
+                println!("  [{}] {}", topic(i), m.texts[0][i]);
+                println!("      found:      {}", m.texts[v][i]);
+                println!("      embeddings: {}", m.texts[v][shallow[i]]);
+            }
+        }
+        let misses: Vec<usize> = (0..n).filter(|&i| deep[i] != i).collect();
+        println!("\nmissed at depth ({} of {n}):", misses.len());
+        for &i in misses.iter().take(if v == 1 { 12 } else { 6 }) {
+            println!("  [{}] {}", topic(i), m.texts[0][i]);
+            println!("      wanted: {}", m.texts[v][i]);
+            println!("      picked: [{}] {}", topic(deep[i]), m.texts[v][deep[i]]);
+        }
+    }
+    let p: Vec<f64> = nn[fi][0].iter().map(|nb| purity(nb, &m.topic)).collect();
+    let (deep_site, _) = best_of(&p);
+    for i in [0, 6 * per_topic + 7] {
+        println!("\n## The {k} sentences nearest \"{}\" in {} (English)", m.texts[0][i], fa.name);
+        for site in [0, deep_site] {
+            println!("  at {} ({:.0}%):", site_of(site), depth(site, p.len()));
+            for &j in &nn[fi][0][site][i] {
+                println!("    [{}] {}", topic(j as usize), m.texts[0][j as usize]);
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---------- 8. hub ----------
+
+/// Rows `r` of a feature matrix as columns of a (width, rows) f64 matrix.
+fn cols_of(x: &Tensor, r: Range<usize>) -> Result<DMatrix<f64>> {
+    let rows = rows_of(x, r)?;
+    let d = rows.first().map_or(0, Vec::len);
+    Ok(DMatrix::from_fn(d, rows.len(), |i, j| rows[j][i]))
+}
+
+/// Columns of `m` as rows.
+fn rows_from(m: &DMatrix<f64>) -> Mat {
+    m.column_iter().map(|c| c.iter().cloned().collect()).collect()
+}
+
+/// Rows mapped through `map` (z_B = μ_B + s R (z_A − μ_A)).
+fn through(map: &align::Map, rows: &Mat) -> Mat {
+    let d = rows.first().map_or(0, Vec::len);
+    let mut x = DMatrix::from_fn(d, rows.len(), |i, j| rows[j][i]);
+    for mut c in x.column_iter_mut() {
+        c -= &map.mu_a;
+    }
+    let mut y = (&map.r * x) * map.s;
+    for mut c in y.column_iter_mut() {
+        c += &map.mu_b;
+    }
+    rows_from(&y)
+}
+
+/// Centred, scaled to unit root-mean-square column norm; returns (mean, scale, z).
+fn standardise(x: &DMatrix<f64>) -> (DVector<f64>, f64, DMatrix<f64>) {
+    let (mu, z) = align::center(x);
+    let scale = z.norm() / (z.ncols() as f64).sqrt();
+    (mu, scale, z / scale)
+}
+
+/// The Procrustes rotation taking centred columns `za` onto `zb`, as the polar factor
+/// of zb zaᵀ by Newton–Schulz (candle's multithreaded matmuls; nalgebra's SVD is
+/// single-threaded and far slower at these sizes). Zero singular directions stay zero,
+/// like `align::Fill::Span`.
+fn ns_rotation(za: &DMatrix<f64>, zb: &DMatrix<f64>) -> Result<DMatrix<f64>> {
+    let m = zb * za.transpose();
+    let (rows, cols) = (m.nrows(), m.ncols());
+    let t = Tensor::from_vec(m.transpose().as_slice().to_vec(), (rows, cols), &Device::Cpu)?;
+    let v: Vec<f64> = polar(&t)?.flatten_all()?.to_vec1()?;
+    Ok(DMatrix::from_row_slice(rows, cols, &v))
+}
+
+/// Plato's Key from columns of `a` to columns of `b` with the Newton–Schulz rotation.
+fn ns_procrustes(a: &DMatrix<f64>, b: &DMatrix<f64>) -> Result<align::Map> {
+    let (mu_a, za) = align::center(a);
+    let (mu_b, zb) = align::center(b);
+    let r = ns_rotation(&za, &zb)?;
+    Ok(align::Map { mu_a, mu_b, r, s: zb.norm() / za.norm() })
+}
+
+/// A hub: each model's map into it (on the training texts), and how well each fits.
+struct Hub {
+    name: String,
+    maps: Vec<align::Map>,
+    /// Per model: share of its (standardised) variance inside the hub, and the
+    /// relative residual between its rotated features and the hub.
+    fit: Vec<(f64, f64)>,
+}
+
+/// Generalised Procrustes onto a k-dimensional consensus, started from the first
+/// model's top k principal directions.
+fn consensus_hub(xs: &[DMatrix<f64>], k: usize, iters: usize) -> Result<Hub> {
+    let std: Vec<(DVector<f64>, f64, DMatrix<f64>)> = xs.iter().map(standardise).collect();
+    let z0 = &std[0].2;
+    let eig = (z0 * z0.transpose()).symmetric_eigen();
+    let mut order: Vec<usize> = (0..eig.eigenvalues.len()).collect();
+    order.sort_by(|&a, &b| eig.eigenvalues[b].total_cmp(&eig.eigenvalues[a]));
+    let k = k.min(order.len()).min(std.iter().map(|s| s.2.nrows()).min().unwrap_or(k));
+    let top = DMatrix::from_fn(eig.eigenvectors.nrows(), k, |i, j| eig.eigenvectors[(i, order[j])]);
+    let mut hub = top.transpose() * z0;
+    let n = hub.ncols() as f64;
+    let mut rs: Vec<DMatrix<f64>> = vec![];
+    for it in 0..iters {
+        rs = std.iter().map(|(_, _, z)| ns_rotation(z, &hub)).collect::<Result<_>>()?;
+        let mut next = DMatrix::zeros(k, hub.ncols());
+        for (r, (_, _, z)) in rs.iter().zip(&std) {
+            next += r * z;
+        }
+        next /= std.len() as f64;
+        next *= n.sqrt() / next.norm();
+        let change = (&next - &hub).norm() / hub.norm();
+        hub = next;
+        eprintln!("  consensus-{k}: round {} changed the hub by {change:.1e}", it + 1);
+        if change < 1e-4 {
+            break;
+        }
+    }
+    let fit = rs
+        .iter()
+        .zip(&std)
+        .map(|(r, (_, _, z))| {
+            let rz = r * z;
+            (rz.norm_squared() / z.norm_squared(), (&rz - &hub).norm() / hub.norm())
+        })
+        .collect();
+    let maps = rs
+        .into_iter()
+        .zip(std)
+        .map(|(r, (mu, scale, _))| align::Map { mu_a: mu, mu_b: DVector::zeros(k), r, s: 1.0 / scale })
+        .collect();
+    Ok(Hub { name: format!("consensus-{k}"), maps, fit })
+}
+
+/// The first model's own (standardised) space as the hub, the others rotated into it.
+fn model_hub(xs: &[DMatrix<f64>], name: &str) -> Result<Hub> {
+    let std: Vec<(DVector<f64>, f64, DMatrix<f64>)> = xs.iter().map(standardise).collect();
+    let hub = &std[0].2;
+    let d = hub.nrows();
+    let mut maps = vec![];
+    let mut fit = vec![];
+    for (i, (mu, scale, z)) in std.iter().enumerate() {
+        let r = if i == 0 { DMatrix::identity(d, d) } else { ns_rotation(z, hub)? };
+        let rz = &r * z;
+        fit.push((rz.norm_squared() / z.norm_squared(), (&rz - hub).norm() / hub.norm()));
+        maps.push(align::Map { mu_a: mu.clone(), mu_b: DVector::zeros(d), r, s: 1.0 / scale });
+    }
+    Ok(Hub { name: format!("{name}-space"), maps, fit })
+}
+
+/// Unit-length means of each cluster's unit rows.
+fn centroids(unit: &Mat, labels: &[usize], k: usize) -> Mat {
+    (0..k)
+        .map(|c| {
+            let members: Vec<&Vec<f64>> = unit.iter().zip(labels).filter(|(_, l)| **l == c).map(|(r, _)| r).collect();
+            let m = if members.is_empty() { vec![0.0; unit[0].len()] } else { mean(&members) };
+            let n = norm(&m).max(1e-12);
+            m.into_iter().map(|v| v / n).collect()
+        })
+        .collect()
+}
+
+fn assign(unit: &Mat, cents: &Mat) -> Vec<usize> {
+    unit.iter()
+        .map(|r| (0..cents.len()).max_by(|&a, &b| dot(r, &cents[a]).total_cmp(&dot(r, &cents[b]))).unwrap_or(0))
+        .collect()
+}
+
+fn same(a: &[usize], b: &[usize]) -> f64 {
+    a.iter().zip(b).filter(|(x, y)| x == y).count() as f64 / a.len() as f64
+}
+
+/// Write rows as a bertopic-rs matrix fixture: JSON header plus little-endian f32.
+fn write_f32_fixture(dir: &Path, stem: &str, header: serde_json::Value, rows: &Mat) -> Result<()> {
+    let bytes: Vec<u8> = rows.iter().flatten().flat_map(|&v| (v as f32).to_le_bytes()).collect();
+    std::fs::write(dir.join(format!("{stem}.f32")), bytes)?;
+    let mut h = header;
+    h["embeddings"] = serde_json::json!({
+        "rows": rows.len(),
+        "cols": rows.first().map_or(0, Vec::len),
+        "f32_file": format!("{stem}.f32"),
+    });
+    std::fs::write(dir.join(format!("{stem}.json")), serde_json::to_string(&h)?)?;
+    Ok(())
+}
+
+/// Step 8: fit hubs on the corpus texts, test them on the meanings sentences.
+fn hub_test(root: &Path, base: usize, m: &Meanings, feats: &[Feats], frac: f64, dims: &[usize]) -> Result<()> {
+    ensure!(feats.len() >= 2, "the hub needs at least two models");
+    let n = m.topic.len();
+    let span = |v: usize| base + v * n..base + (v + 1) * n;
+    let sites: Vec<usize> = feats.iter().map(|f| (frac * (f.x.len() - 1) as f64).round() as usize).collect();
+    let names: Vec<String> =
+        feats.iter().zip(&sites).map(|(f, &s)| format!("{} {}", f.name, site_of(s))).collect();
+    println!("\n## Hub: one shared space for {}, fitted on the {base} corpus texts", names.join(", "));
+    let xs: Vec<DMatrix<f64>> = feats.iter().zip(&sites).map(|(f, &s)| cols_of(&f.x[s], 0..base)).collect::<Result<_>>()?;
+    let t0 = Instant::now();
+    let mut hubs: Vec<Hub> = dims.iter().map(|&k| consensus_hub(&xs, k, 30)).collect::<Result<_>>()?;
+    hubs.push(model_hub(&xs, &feats[0].name)?);
+    eprintln!("hubs fitted in {:.1?}", t0.elapsed());
+
+    println!("\nfit on the corpus: each model's variance inside the hub, and its residual from the hub");
+    for h in &hubs {
+        let cells: Vec<String> =
+            feats.iter().zip(&h.fit).map(|(f, (inside, resid))| format!("{} {:.2}/{:.2}", f.name, inside, resid)).collect();
+        println!("  {:<16} {}", h.name, cells.join("   "));
+    }
+
+    // Each model's meanings sentences, per version, in its own space.
+    let own: Vec<Vec<Mat>> = feats
+        .iter()
+        .zip(&sites)
+        .map(|(f, &s)| (0..VERSIONS.len()).map(|v| rows_of(&f.x[s], span(v))).collect::<Result<Vec<_>>>())
+        .collect::<Result<_>>()?;
+
+    // Retrieval: A's English against B's paraphrase or translation.
+    println!(
+        "\nfinding B's paraphrase / translation from A's English (top-1 of {n}; chance {:.1}%): through each hub, and by a direct A -> B rotation",
+        100.0 / n as f64
+    );
+    let mut header = format!("  {:<16} {:<10}", "", "A");
+    for f in feats {
+        header += &format!(" {:>15}", format!("-> {}", f.name));
+    }
+    println!("{header}");
+    let direct: Vec<Vec<Option<align::Map>>> = (0..feats.len())
+        .map(|a| {
+            (0..feats.len())
+                .map(|b| if a == b { Ok(None) } else { ns_procrustes(&xs[a], &xs[b]).map(Some) })
+                .collect::<Result<Vec<_>>>()
+        })
+        .collect::<Result<_>>()?;
+    let mut rows_out: Vec<(String, Vec<Vec<String>>)> = vec![];
+    for h in &hubs {
+        let in_hub: Vec<Vec<Mat>> =
+            own.iter().zip(&h.maps).map(|(vs, map)| vs.iter().map(|x| through(map, x)).collect()).collect();
+        let mut cells = vec![];
+        for a in 0..feats.len() {
+            let row: Vec<String> = (0..feats.len())
+                .map(|b| {
+                    let p = top1(&in_hub[a][0], &in_hub[b][1]);
+                    let z = top1(&in_hub[a][0], &in_hub[b][2]);
+                    format!("{:>3.0}/{:<3.0}", 100.0 * p, 100.0 * z)
+                })
+                .collect();
+            cells.push(row);
+        }
+        rows_out.push((h.name.clone(), cells));
+    }
+    let mut cells = vec![];
+    for a in 0..feats.len() {
+        let row: Vec<String> = (0..feats.len())
+            .map(|b| match &direct[a][b] {
+                None => {
+                    let p = top1(&own[a][0], &own[a][1]);
+                    let z = top1(&own[a][0], &own[a][2]);
+                    format!("{:>3.0}/{:<3.0}", 100.0 * p, 100.0 * z)
+                }
+                Some(map) => {
+                    let q = through(map, &own[a][0]);
+                    format!("{:>3.0}/{:<3.0}", 100.0 * top1(&q, &own[b][1]), 100.0 * top1(&q, &own[b][2]))
+                }
+            })
+            .collect();
+        cells.push(row);
+    }
+    rows_out.push(("direct".into(), cells));
+    for (name, cells) in &rows_out {
+        for (a, row) in cells.iter().enumerate() {
+            let label = if a == 0 { name.as_str() } else { "" };
+            println!("  {label:<16} {:<10} {}", feats[a].name, row.iter().map(|c| format!(" {c:>15}")).collect::<String>());
+        }
+    }
+    println!("  (paraphrase%/translation%; the diagonal of \"direct\" is within one model, no map)");
+
+    // Topics fitted in each hub on the first model's English, then assigned.
+    let kt = m.topics.len();
+    println!(
+        "\ntopics in the hub: k-means ({kt}) on {}'s English in the hub; how often each model's version of a sentence lands in that sentence's topic",
+        feats[0].name
+    );
+    println!("(\"out\": the topic centroids rotated out into the model's own space and assigned there)\n");
+    println!("  {:<16} {:<10} {:>6} {:>6} {:>6}   {:>6} {:>6} {:>6}   {:>8}", "", "", "en", "para", "zh", "en out", "para", "zh", "NMI(en)");
+    let out_dir = root.join("out/platonic/hub");
+    std::fs::create_dir_all(&out_dir)?;
+    for h in &hubs {
+        let in_hub: Vec<Vec<Mat>> =
+            own.iter().zip(&h.maps).map(|(vs, map)| vs.iter().map(|x| through(map, x)).collect()).collect();
+        let ref_unit = unit_rows(&in_hub[0][0], true);
+        let labels = kmeans(&ref_unit, kt, 10);
+        let cents = centroids(&ref_unit, &labels, kt);
+        let chance: f64 = (0..kt).map(|c| (labels.iter().filter(|&&l| l == c).count() as f64 / n as f64).powi(2)).sum();
+        for (f, feat) in feats.iter().enumerate() {
+            let in_cells: Vec<String> = (0..VERSIONS.len())
+                .map(|v| format!("{:>5.0}%", 100.0 * same(&assign(&unit_rows(&in_hub[f][v], true), &cents), &labels)))
+                .collect();
+            // Rotate the centroids out: directions R^T c in the model's own space.
+            let map = &h.maps[f];
+            let out_cents: Mat = cents
+                .iter()
+                .map(|c| {
+                    let v = map.r.transpose() * DVector::from_column_slice(c);
+                    let nv = v.norm().max(1e-12);
+                    v.iter().map(|x| x / nv).collect()
+                })
+                .collect();
+            let out_cells: Vec<String> = (0..VERSIONS.len())
+                .map(|v| format!("{:>5.0}%", 100.0 * same(&assign(&unit_rows(&own[f][v], true), &out_cents), &labels)))
+                .collect();
+            let en_assign = assign(&unit_rows(&in_hub[f][0], true), &cents);
+            println!(
+                "  {:<16} {:<10} {}   {}   {:>8.2}",
+                if f == 0 { h.name.as_str() } else { "" },
+                feat.name,
+                in_cells.join(" "),
+                out_cells.join(" "),
+                nmi(&en_assign, &m.topic)
+            );
+        }
+        println!("  {:<16} {:<10} chance {:.0}%", "", "", 100.0 * chance);
+
+        // Save the rotations and the hub coordinates of the meanings sentences.
+        let dir = out_dir.join(&h.name);
+        std::fs::create_dir_all(&dir)?;
+        for ((feat, &site), (map, versions)) in feats.iter().zip(&sites).zip(h.maps.iter().zip(&in_hub)) {
+            let to32 = |v: &DVector<f64>| -> Result<Tensor> {
+                Ok(Tensor::from_vec(v.iter().map(|&x| x as f32).collect::<Vec<_>>(), v.len(), &Device::Cpu)?)
+            };
+            let r = Tensor::from_vec(
+                map.r.transpose().iter().map(|&x| x as f32).collect::<Vec<_>>(),
+                (map.r.nrows(), map.r.ncols()),
+                &Device::Cpu,
+            )?;
+            let named: HashMap<String, Tensor> = [
+                ("rotation".to_string(), r),
+                ("mu".to_string(), to32(&map.mu_a)?),
+                ("scale".to_string(), Tensor::from_vec(vec![map.s as f32], 1, &Device::Cpu)?),
+            ]
+            .into();
+            candle_core::safetensors::save(&named, dir.join(format!("{}.{}.safetensors", feat.name, site_of(site))))?;
+            let rows: Mat = versions.iter().flatten().cloned().collect();
+            let docs: Vec<&String> = m.texts.iter().flatten().collect();
+            let header = serde_json::json!({
+                "hub": h.name,
+                "model": feat.repo,
+                "site": site_of(site).to_string(),
+                "docs": docs,
+                "versions": VERSIONS,
+            });
+            write_f32_fixture(&dir, &format!("meanings.{}", feat.name), header, &rows)?;
+        }
+    }
+    println!("\nrotations (h = scale · rotation · (x − mu), rotation row-major (hub, model)) and hub coordinates saved under out/platonic/hub/");
     Ok(())
 }
 
@@ -900,10 +1522,14 @@ fn main() -> Result<()> {
     let list = |s: String| -> Vec<String> {
         s.split(',').map(str::trim).filter(|s| !s.is_empty() && *s != "none").map(String::from).collect()
     };
-    let meanings_mode = args.iter().any(|a| a == "--meanings");
+    let hub_mode = args.iter().any(|a| a == "--hub");
+    let meanings_mode = hub_mode || args.iter().any(|a| a == "--meanings");
     let default_models = if meanings_mode { "qwen06,smol360,r1" } else { "qwen06,smol135,smol360,r1" };
     let models = list(flag("--models").unwrap_or(default_models.into()));
-    let random = list(flag("--random").unwrap_or("smol135".into()));
+    let random = list(flag("--random").unwrap_or(if hub_mode { "none" } else { "smol135" }.into()));
+    let hub_depth: f64 = flag("--hub-depth").map(|v| v.parse()).transpose()?.unwrap_or(0.75);
+    let hub_dims: Vec<usize> =
+        list(flag("--hub-dim").unwrap_or("256,512,960".into())).iter().map(|v| v.parse()).collect::<Result<_, _>>()?;
     let k: usize = flag("--k").map(|v| v.parse()).transpose()?.unwrap_or(if meanings_mode { 5 } else { 10 });
     MIN_FREE.store(flag("--min-free").map(|v| v.parse()).transpose()?.unwrap_or(30), Ordering::Relaxed);
     let skip: usize = flag("--skip").map(|v| v.parse()).transpose()?.unwrap_or(1);
@@ -932,6 +1558,9 @@ fn main() -> Result<()> {
         }
         for name in &random {
             feats.push(features(name, true, &texts, skip, &device, dtype)?);
+        }
+        if hub_mode {
+            return hub_test(root, c.texts.len(), &m, &feats, hub_depth, &hub_dims);
         }
         return meaning_test(c.texts.len(), &m, &feats, models.len(), k, &from);
     }
