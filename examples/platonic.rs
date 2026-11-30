@@ -57,6 +57,15 @@
 //!    space. Rotations and each model's hub coordinates of the meanings sentences
 //!    (bertopic-rs fixture format) go to out/platonic/hub/.
 //!
+//! 9. **Hub corpus** (`--hub-corpus --fit FIT.json --target TARGET.json --out DIR`): the
+//!    hub at scale. Each model reads the `docs` of both files (cut to `--max-tokens`,
+//!    pooled at `--hub-depth`, one layer only); a consensus hub (`--hub-dim`, default
+//!    512) is fitted on the FIT texts; every TARGET text is rotated into it. Writes, in
+//!    the bertopic-rs fixture format: each model's own features (`raw_<model>`), its hub
+//!    coordinates (`hub_<model>`), and their mean over the models (`hub_mean`), the
+//!    canonical representation; and prints how often one model finds another's version
+//!    of a target text in the hub.
+//!
 //! cargo run --release --features metal --example platonic -- [--models qwen06,smol135,smol360,r1]
 //!     [--random smol135|none] [--k 10] [--skip 1] [--from qwen06] [--to smol360]
 //!     [--steer joy,sadness] [--strength 3] [--meanings] [--hub] [--hub-depth 0.75]
@@ -73,7 +82,7 @@ use candle_core::{DType, Device, Tensor};
 use candle_nn::{VarBuilder, VarMap};
 use model_exper::repl::{assets_dir, steer_block};
 use model_exper::align;
-use model_exper::{Config, Flow, Model, Sampler, Session, Site, Steer, Tok, load, steering};
+use model_exper::{Config, Flow, Hook, HookCtx, KvCache, Model, Origin, Phase, Sampler, Session, Site, Slot, Steer, Tok, load, steering};
 use nalgebra::{DMatrix, DVector};
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 
@@ -1516,12 +1525,222 @@ fn hub_test(root: &Path, base: usize, m: &Meanings, feats: &[Feats], frac: f64, 
     Ok(())
 }
 
+// ---------- 9. hub corpus ----------
+
+struct CorpusHub {
+    fit: std::path::PathBuf,
+    target: std::path::PathBuf,
+    out: std::path::PathBuf,
+    depth: f64,
+    dim: usize,
+    max_tokens: usize,
+    skip: usize,
+}
+
+fn read_docs(path: &Path) -> Result<Vec<String>> {
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    Ok(serde_json::from_value(v["docs"].clone())?)
+}
+
+/// Pools one site's rows (from token `from`) and then stops the forward pass with an
+/// error, so the blocks above the site never run.
+struct PoolAndStop {
+    site: Site,
+    from: usize,
+    pooled: Option<Tensor>,
+}
+
+impl Hook for PoolAndStop {
+    fn activation(&mut self, ctx: &HookCtx<'_>, x: Tensor) -> Result<Tensor> {
+        if ctx.site == self.site {
+            let rows = x.squeeze(0)?;
+            let n = rows.dim(0)?;
+            let from = self.from.min(n - 1);
+            self.pooled = Some(rows.narrow(0, from, n - from)?.to_dtype(DType::F32)?.mean(0)?);
+            anyhow::bail!("pooled at {}; stopping the forward pass", self.site);
+        }
+        Ok(x)
+    }
+}
+
+/// `steering::mean_rows` for one site, stopping at that site.
+fn pooled_at(model: &Model, ids: &[u32], site: Site, from: usize) -> Result<Tensor> {
+    let rows: Vec<Slot> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, &t)| Slot { token: t, pos: i as i64, visible: true, origin: Origin::Prompt, embed: None })
+        .collect();
+    let cache = KvCache::new(model.n_layers());
+    let mut pool = PoolAndStop { site, from, pooled: None };
+    let res = {
+        let mut hooks: [&mut dyn Hook; 1] = [&mut pool];
+        model.forward(&model.embed(ids)?, &rows, &cache, Phase::Probe, &mut hooks)
+    };
+    match (res, pool.pooled) {
+        (_, Some(p)) => Ok(p),
+        (Err(e), None) => Err(e),
+        (Ok(_), None) => anyhow::bail!("{site} was never reached"),
+    }
+}
+
+/// Texts read back to the CPU together, so the GPU keeps working while the CPU
+/// tokenises; small enough that Metal's buffer pool stays bounded.
+const READBACK: usize = 32;
+
+/// One layer's mean-pooled features of `texts` (each cut to `max_tokens`), as rows,
+/// stopping each pass at the layer and reading back every `READBACK` texts.
+fn features_at_fast(model: &Model, tok: &Tok, site: Site, texts: &[String], skip: usize, max_tokens: usize, label: &str) -> Result<Mat> {
+    let t0 = Instant::now();
+    let mut rows: Mat = Vec::with_capacity(texts.len());
+    let mut pending: Vec<Tensor> = Vec::with_capacity(READBACK);
+    let flush = |pending: &mut Vec<Tensor>, rows: &mut Mat| -> Result<()> {
+        if !pending.is_empty() {
+            let block: Vec<Vec<f32>> = Tensor::stack(pending, 0)?.to_device(&Device::Cpu)?.to_vec2()?;
+            rows.extend(block.into_iter().map(|r| r.into_iter().map(f64::from).collect()));
+            pending.clear();
+        }
+        Ok(())
+    };
+    for (i, text) in texts.iter().enumerate() {
+        let mut ids = tok.encode(text, true)?;
+        ids.truncate(max_tokens.max(skip + 1));
+        pending.push(pooled_at(model, &ids, site, skip)?);
+        if pending.len() == READBACK {
+            flush(&mut pending, &mut rows)?;
+        }
+        if (i + 1) % 500 == 0 {
+            check_memory(&format!("after {} texts through {label}", i + 1))?;
+            eprint!("\r{label}: {}/{} ({:.0?})", i + 1, texts.len(), t0.elapsed());
+        }
+    }
+    flush(&mut pending, &mut rows)?;
+    eprintln!("\r{label}: {} texts in {:.1?}; {}% of memory free", texts.len(), t0.elapsed(), free_percent().map_or("?".into(), |p| p.to_string()));
+    Ok(rows)
+}
+
+/// One layer's mean-pooled features of `texts` (each cut to `max_tokens`), as rows.
+fn features_at(model: &Model, tok: &Tok, site: Site, texts: &[String], skip: usize, max_tokens: usize, label: &str) -> Result<Mat> {
+    let t0 = Instant::now();
+    let mut rows = Vec::with_capacity(texts.len());
+    for (i, text) in texts.iter().enumerate() {
+        let mut ids = tok.encode(text, true)?;
+        ids.truncate(max_tokens.max(skip + 1));
+        let m = steering::mean_rows(model, &ids, skip, &[site])?;
+        let row: Vec<f32> = m[&site].to_device(&Device::Cpu)?.to_dtype(DType::F32)?.to_vec1()?;
+        rows.push(row.into_iter().map(f64::from).collect());
+        if (i + 1) % 500 == 0 {
+            check_memory(&format!("after {} texts through {label}", i + 1))?;
+            eprint!("\r{label}: {}/{} ({:.0?})", i + 1, texts.len(), t0.elapsed());
+        }
+    }
+    eprintln!("\r{label}: {} texts in {:.1?}; {}% of memory free", texts.len(), t0.elapsed(), free_percent().map_or("?".into(), |p| p.to_string()));
+    Ok(rows)
+}
+
+fn corpus_hub(models: &[String], o: &CorpusHub) -> Result<()> {
+    let device = load::device(false)?;
+    let dtype = if device.is_cpu() { DType::F32 } else { DType::BF16 };
+    let fit_docs = read_docs(&o.fit)?;
+    let target_docs = read_docs(&o.target)?;
+    std::fs::create_dir_all(&o.out)?;
+    println!(
+        "hub corpus: fit on {} texts ({}), place {} texts ({}); depth {}, {} dims, up to {} tokens",
+        fit_docs.len(),
+        o.fit.display(),
+        target_docs.len(),
+        o.target.display(),
+        o.depth,
+        o.dim,
+        o.max_tokens
+    );
+    let mut fit_x: Vec<DMatrix<f64>> = vec![];
+    let mut target_rows: Vec<Mat> = vec![];
+    let mut sites = vec![];
+    for name in models {
+        let repo = repo(name);
+        check_memory(&format!("before loading {repo}"))?;
+        let dir = load::fetch(&repo, "main")?;
+        let model = Model::load(&dir, &device, dtype)?;
+        let tok = Tok::from_file(dir.join("tokenizer.json"))?;
+        let all = steering::hidden_state_sites(&model);
+        let site = all[(o.depth * (all.len() - 1) as f64).round() as usize];
+        // Check the fast path against the plain one on a few texts, and time both.
+        let probe_texts = &fit_docs[..64.min(fit_docs.len())];
+        let t0 = Instant::now();
+        let slow = features_at(&model, &tok, site, probe_texts, o.skip, o.max_tokens, &format!("{name} check, plain"))?;
+        let t_slow = t0.elapsed();
+        let t0 = Instant::now();
+        let fast = features_at_fast(&model, &tok, site, probe_texts, o.skip, o.max_tokens, &format!("{name} check, fast"))?;
+        let t_fast = t0.elapsed();
+        let diff = slow.iter().flatten().zip(fast.iter().flatten()).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        println!("{name} {site}: fast path {:.2}x the speed of the plain one on {} texts; largest difference {diff:.2e}", t_slow.as_secs_f64() / t_fast.as_secs_f64(), probe_texts.len());
+        ensure!(diff < 1e-3, "the fast path disagrees with the plain one by {diff}");
+        let fit_rows = features_at_fast(&model, &tok, site, &fit_docs, o.skip, o.max_tokens, &format!("{name} fit"))?;
+        let rows = features_at_fast(&model, &tok, site, &target_docs, o.skip, o.max_tokens, &format!("{name} target"))?;
+        let d = fit_rows[0].len();
+        fit_x.push(DMatrix::from_fn(d, fit_rows.len(), |i, j| fit_rows[j][i]));
+        let header = serde_json::json!({ "model": repo, "site": site.to_string(), "source": o.target.display().to_string() });
+        write_f32_fixture(&o.out, &format!("raw_{name}"), header, &rows)?;
+        target_rows.push(rows);
+        sites.push(site);
+    }
+    let t0 = Instant::now();
+    let hub = consensus_hub(&fit_x, o.dim, 30)?;
+    eprintln!("hub fitted in {:.1?}", t0.elapsed());
+    println!("\nfit: each model's variance inside the hub, and its residual from the hub (on the fit texts)");
+    for (name, (inside, resid)) in models.iter().zip(&hub.fit) {
+        println!("  {name:<10} {inside:.2} / {resid:.2}");
+    }
+    let in_hub: Vec<Mat> = hub.maps.iter().zip(&target_rows).map(|(map, rows)| through(map, rows)).collect();
+    for ((name, rows), site) in models.iter().zip(&in_hub).zip(&sites) {
+        let header = serde_json::json!({ "model": repo(name), "site": site.to_string(), "hub": hub.name, "fit": o.fit.display().to_string() });
+        write_f32_fixture(&o.out, &format!("hub_{name}"), header, rows)?;
+    }
+    let n = in_hub[0].len();
+    let mean_rows: Mat = (0..n).map(|i| mean(&in_hub.iter().map(|m| &m[i]).collect::<Vec<_>>())).collect();
+    let header = serde_json::json!({ "models": models, "hub": hub.name, "fit": o.fit.display().to_string(), "note": "mean of the models' hub coordinates" });
+    write_f32_fixture(&o.out, "hub_mean", header, &mean_rows)?;
+
+    // Does the hub line the models up on these texts? One model's text against all
+    // the others' versions, on a sample.
+    let mut idx: Vec<usize> = (0..n).collect();
+    idx.shuffle(&mut StdRng::seed_from_u64(5));
+    idx.truncate(2000.min(n));
+    let pick = |m: &Mat| -> Mat { idx.iter().map(|&i| m[i].clone()).collect() };
+    println!("\nfinding the same text in another model's hub coordinates (top-1 of {}; chance {:.2}%)", idx.len(), 100.0 / idx.len() as f64);
+    for (a, name_a) in models.iter().enumerate() {
+        let cells: Vec<String> = models
+            .iter()
+            .enumerate()
+            .map(|(b, name_b)| if a == b { format!("{name_b} -") } else { format!("{name_b} {:.0}%", 100.0 * top1(&pick(&in_hub[a]), &pick(&in_hub[b]))) })
+            .collect();
+        println!("  {name_a:<10} -> {}", cells.join("   "));
+    }
+    println!("\nwritten to {}: raw_<model>, hub_<model>, hub_mean (.json + .f32)", o.out.display());
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let list = |s: String| -> Vec<String> {
         s.split(',').map(str::trim).filter(|s| !s.is_empty() && *s != "none").map(String::from).collect()
     };
+    if args.iter().any(|a| a == "--hub-corpus") {
+        let need = |name: &str| flag(name).ok_or_else(|| anyhow::anyhow!("--hub-corpus needs {name}"));
+        let models = list(flag("--models").unwrap_or("qwen06,smol360,r1".into()));
+        MIN_FREE.store(flag("--min-free").map(|v| v.parse()).transpose()?.unwrap_or(30), Ordering::Relaxed);
+        let opts = CorpusHub {
+            fit: need("--fit")?.into(),
+            target: need("--target")?.into(),
+            out: need("--out")?.into(),
+            depth: flag("--hub-depth").map(|v| v.parse()).transpose()?.unwrap_or(0.75),
+            dim: flag("--hub-dim").map(|v| v.parse()).transpose()?.unwrap_or(512),
+            max_tokens: flag("--max-tokens").map(|v| v.parse()).transpose()?.unwrap_or(256),
+            skip: flag("--skip").map(|v| v.parse()).transpose()?.unwrap_or(1),
+        };
+        return corpus_hub(&models, &opts);
+    }
     let hub_mode = args.iter().any(|a| a == "--hub");
     let meanings_mode = hub_mode || args.iter().any(|a| a == "--meanings");
     let default_models = if meanings_mode { "qwen06,smol360,r1" } else { "qwen06,smol135,smol360,r1" };
