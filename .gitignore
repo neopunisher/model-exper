@@ -2,3 +2,21 @@
 /out
 /web/wasm/pkg
 /wasm/target
+
+# Weights, tensors and logs written outside out/
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.pth
+*.onnx
+*.npy
+*.npz
+*.log
+nohup.out
+
+# Scratch
+/scratch/
+*.tmp
+*~
+.DS_Store
