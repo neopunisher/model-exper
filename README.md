@@ -1,3 +1,5 @@
+![MODEL-EXPER](.github/banner.png)
+
 # model-exper
 
 Edit a running language model's context and KV cache between any two tokens, steer its activations, and look inside it, in Rust on [candle](https://github.com/huggingface/candle).
