@@ -444,3 +444,80 @@ pub fn permutation(n: usize, seed: u64) -> Vec<usize> {
     }
     p
 }
+
+/// The top `k` principal directions of centred columns `z` (d, n), as orthonormal
+/// columns (d, k'), largest first. k' = min(k, rank of `z`).
+pub fn principal(z: &DMatrix<f64>, k: usize) -> DMatrix<f64> {
+    let svd = z.clone().svd(true, false);
+    let u = svd.u.expect("u");
+    let sv = &svd.singular_values;
+    let tol = sv.max() * 1e-9;
+    let mut order: Vec<usize> = (0..sv.len()).filter(|&i| sv[i] > tol).collect();
+    order.sort_by(|&i, &j| sv[j].total_cmp(&sv[i]));
+    order.truncate(k);
+    DMatrix::from_fn(z.nrows(), order.len(), |r, c| u[(r, order[c])])
+}
+
+/// The rotation fitted in each model's top-`k` principal subspace of its training keys
+/// (the post's compression curve). A key is projected onto A's top k components,
+/// rotated onto B's, and B's other components are left at their training mean.
+/// The scale matches B's spread within its top k.
+pub fn procrustes_top(a: &DMatrix<f64>, b: &DMatrix<f64>, k: usize) -> Map {
+    let (mu_a, za) = center(a);
+    let (mu_b, zb) = center(b);
+    let (pa, pb) = (principal(&za, k), principal(&zb, k));
+    let (ca, cb) = (pa.transpose() * &za, pb.transpose() * &zb);
+    let rk = rotation(&ca, &cb, Fill::Full);
+    let s = cb.norm() / ca.norm();
+    Map { mu_a, mu_b, r: &pb * rk * pa.transpose(), s }
+}
+
+/// Ridge regression from centred A keys to centred B keys (a baseline for the
+/// rotation): W = Z̃_B (Z̃_Aᵀ Z̃_A + λ I)⁻¹ Z̃_Aᵀ, the dual form, cheap when there are
+/// fewer keys than dimensions. λ = `alpha` · ‖Z̃_A‖² / n, so `alpha` is relative to
+/// the mean squared key length. With `rescale`, s makes the mapped training keys as
+/// spread out as B's (ridge shrinks them); otherwise s = 1.
+pub fn ridge(a: &DMatrix<f64>, b: &DMatrix<f64>, alpha: f64, rescale: bool) -> Map {
+    let (mu_a, za) = center(a);
+    let (mu_b, zb) = center(b);
+    let n = za.ncols();
+    let lambda = alpha * za.norm_squared() / n as f64;
+    let gram = za.transpose() * &za + DMatrix::identity(n, n) * lambda;
+    let x = gram.cholesky().expect("λ > 0 makes the Gram matrix positive definite").solve(&za.transpose());
+    let r = &zb * x;
+    let s = if rescale { zb.norm() / (&r * &za).norm() } else { 1.0 };
+    Map { mu_a, mu_b, r, s }
+}
+
+/// Teacher-forced log-probability of each continuation `conts[i]` after `ids`, with
+/// `hooks` on every run (a [`Swap`] in the prompt acts once, on the prompt run). The
+/// prompt is run once and its cache shared.
+pub fn continuation_logprobs(model: &Model, ids: &[u32], conts: &[Vec<u32>], hooks: &mut [&mut dyn Hook]) -> Result<Vec<f64>> {
+    ensure!(!ids.is_empty(), "no prompt");
+    let log_softmax = |l: Vec<f32>| {
+        let m = l.iter().copied().fold(f32::NEG_INFINITY, f32::max) as f64;
+        let z = l.iter().map(|&x| (x as f64 - m).exp()).sum::<f64>().ln() + m;
+        l.into_iter().map(move |x| x as f64 - z).collect::<Vec<f64>>()
+    };
+    let slot = |t: u32, p: usize, origin| Slot { token: t, pos: p as i64, visible: true, origin, embed: None };
+    let rows: Vec<Slot> = ids.iter().enumerate().map(|(i, &t)| slot(t, i, Origin::Prompt)).collect();
+    let mut cache = KvCache::new(model.n_layers());
+    let fwd = model.forward(&model.embed(ids)?, &rows, &cache, Phase::Probe, hooks)?;
+    let first = log_softmax(model.logits(&fwd.hidden.i((0, ids.len() - 1))?)?);
+    cache.commit(fwd.kv, rows)?;
+    let mut out = Vec::with_capacity(conts.len());
+    for c in conts {
+        ensure!(!c.is_empty(), "empty continuation");
+        let mut lp = first[c[0] as usize];
+        if c.len() > 1 {
+            let head = &c[..c.len() - 1];
+            let rows: Vec<Slot> = head.iter().enumerate().map(|(j, &t)| slot(t, ids.len() + j, Origin::Generated)).collect();
+            let fwd = model.forward(&model.embed(head)?, &rows, &cache, Phase::Probe, hooks)?;
+            for j in 1..c.len() {
+                lp += log_softmax(model.logits(&fwd.hidden.i((0, j - 1))?)?)[c[j] as usize];
+            }
+        }
+        out.push(lp);
+    }
+    Ok(out)
+}

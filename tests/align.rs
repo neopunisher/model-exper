@@ -127,3 +127,74 @@ fn swapping_in_a_key() {
     let diff = moved.iter().zip(before).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
     assert!(diff > 1e-4, "the swap did not reach later slots ({diff})");
 }
+
+#[test]
+fn top_k_rotation_recovers_a_map_inside_a_subspace() {
+    // A's keys live in a 4-dim subspace of 10 dims; B = μ + 2 R A.
+    let (d_a, d_b, n) = (10, 12, 50);
+    let basis = align::haar(d_a, 4, 8);
+    let coords = random(4, n, 9);
+    let a = &basis * &coords;
+    let r = align::haar(d_b, d_a, 10);
+    let b = (&r * &a) * 2.0;
+    let pa = align::principal(&align::center(&a).1, 6);
+    assert_eq!(pa.ncols(), 4, "only 4 directions have variance");
+    let map = align::procrustes_top(&a, &b, 4);
+    assert!((map.s - 2.0).abs() < 1e-9, "scale {}", map.s);
+    let z: Vec<f32> = (&basis * DMatrix::from_fn(4, 1, |i, _| i as f64 - 1.5)).iter().map(|&x| x as f32).collect();
+    let want: Vec<f64> = (&r * DMatrix::from_fn(d_a, 1, |i, _| z[i] as f64) * 2.0).iter().copied().collect();
+    for (g, w) in map.apply(&z).iter().zip(&want) {
+        assert!((*g as f64 - w).abs() < 1e-4, "{g} vs {w}");
+    }
+    // With k = 1 only the largest direction carries over: the output varies along one line.
+    let one = align::procrustes_top(&a, &b, 1);
+    let rank = one.r.clone().svd(false, false).singular_values.iter().filter(|&&s| s > 1e-9).count();
+    assert_eq!(rank, 1);
+}
+
+#[test]
+fn ridge_recovers_a_linear_map_and_shrinks() {
+    let (d_a, d_b, n) = (6, 5, 80);
+    let a = random(d_a, n, 11);
+    let w = DMatrix::from_fn(d_b, d_a, |i, j| ((i * 3 + j) % 5) as f64 - 2.0);
+    let b = &w * &a;
+    let fit = align::ridge(&a, &b, 1e-9, false);
+    assert!((&fit.r - &w).norm() < 1e-4, "{}", (&fit.r - &w).norm());
+    // A big penalty shrinks the map; rescaling restores B's spread on the training keys.
+    let (_, za) = align::center(&a);
+    let (_, zb) = align::center(&b);
+    let shrunk = align::ridge(&a, &b, 100.0, false);
+    assert!((&shrunk.r * &za).norm() < 0.5 * zb.norm());
+    let rescaled = align::ridge(&a, &b, 100.0, true);
+    assert!(((&rescaled.r * &za).norm() * rescaled.s - zb.norm()).abs() < 1e-6);
+}
+
+#[test]
+fn continuation_logprobs_match_step_by_step() {
+    let m = tiny();
+    let ids = [5u32, 17, 42];
+    let conts = vec![vec![9u32], vec![9u32, 33, 1], vec![70u32, 2]];
+    let got = align::continuation_logprobs(&m, &ids, &conts, &mut []).unwrap();
+    for (c, g) in conts.iter().zip(&got) {
+        // The same sum from fresh runs of the whole sequence, one prefix at a time.
+        let mut want = 0.0;
+        for j in 0..c.len() {
+            let mut seq = ids.to_vec();
+            seq.extend_from_slice(&c[..j]);
+            let l = align::continuation_logprobs(&m, &seq, &[vec![c[j]]], &mut []).unwrap()[0];
+            want += l;
+        }
+        assert!((g - want).abs() < 1e-4, "{g} vs {want}");
+        assert!(*g < 0.0);
+    }
+    // A swap in the prompt is the same as greedy's: the first token's log-probability
+    // ranks the swapped run's greedy pick highest.
+    let key: Vec<f32> = (0..m.hidden_size()).map(|i| (i as f32 * 0.37).sin() * 4.0).collect();
+    let mut sw = Swap::new(&m, 1, 1, &key).unwrap();
+    let pick = align::greedy(&m, &ids, &mut [&mut sw as &mut dyn Hook], 1, &[], |_| false).unwrap()[0];
+    let all: Vec<Vec<u32>> = (0..101).map(|t| vec![t]).collect();
+    let mut sw = Swap::new(&m, 1, 1, &key).unwrap();
+    let lp = align::continuation_logprobs(&m, &ids, &all, &mut [&mut sw as &mut dyn Hook]).unwrap();
+    let best = (0..101).max_by(|&a, &b| lp[a].total_cmp(&lp[b])).unwrap();
+    assert_eq!(best as u32, pick);
+}
