@@ -280,8 +280,13 @@ impl Canonical {
 
     pub fn load(dir: impl AsRef<Path>) -> Result<Self> {
         let dir = dir.as_ref();
-        let meta: Meta = serde_json::from_str(&std::fs::read_to_string(dir.join("canonical.json"))?)?;
-        let t = candle_core::safetensors::load(dir.join("canonical.safetensors"), &Device::Cpu)?;
+        Self::from_bytes(&std::fs::read_to_string(dir.join("canonical.json"))?, &std::fs::read(dir.join("canonical.safetensors"))?)
+    }
+
+    /// From `canonical.json`'s text and `canonical.safetensors`' bytes.
+    pub fn from_bytes(json: &str, safetensors: &[u8]) -> Result<Self> {
+        let meta: Meta = serde_json::from_str(json)?;
+        let t = candle_core::safetensors::load_buffer(safetensors, &Device::Cpu)?;
         let views = meta
             .views
             .into_iter()

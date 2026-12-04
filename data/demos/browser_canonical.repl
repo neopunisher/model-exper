@@ -1,0 +1,12 @@
+# Where a word sits in a key space shared by four models (Plato's Key). This model's
+# key for a word (its residual stream at the last token, in the prompt of the relation
+# it fits best) is carried into the shared space and placed among 1174 known subjects.
+# In the browser only this model reads keys; the native playground runs all four.
+# Lisbon is not a known subject, but it lands on Portugal. With that key swapped into
+# "The official language of France is", the model answers Portuguese.
+:canon embed Lisbon
+# Nor is a hedgehog: it lands among the small mammals (otter, kangaroo, beaver).
+:canon embed hedgehog
+# A word alone, with no prompt around it, is not what the keys were fitted on: its
+# neighbours are noise.
+:canon embed rel=none France

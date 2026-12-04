@@ -118,6 +118,25 @@ fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> Res
     Ok(stream.flush()?)
 }
 
+/// A picture from the page, saved under out/uploads/ for `:canon picture`. Only JPEG,
+/// PNG and WebP, by their first bytes; the name is the time it arrived.
+fn save_upload(bytes: &[u8]) -> Result<String> {
+    let ext = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        "jpg"
+    } else if bytes.starts_with(b"\x89PNG") {
+        "png"
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "webp"
+    } else {
+        bail!("not a JPEG, PNG or WebP picture");
+    };
+    std::fs::create_dir_all("out/uploads")?;
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis();
+    let p = format!("out/uploads/{ms}.{ext}");
+    std::fs::write(&p, bytes)?;
+    Ok(p)
+}
+
 fn handle(mut stream: TcpStream, jobs: Sender<Job>) -> Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut first = String::new();
@@ -136,12 +155,19 @@ fn handle(mut stream: TcpStream, jobs: Sender<Job>) -> Result<()> {
             }
         }
     }
-    if len > 1 << 20 {
+    let upload = method == "POST" && path == "/api/upload";
+    if len > if upload { 16 << 20 } else { 1 << 20 } {
         bail!("request too large");
     }
-    let mut body = vec![0u8; len];
-    reader.read_exact(&mut body)?;
-    let body = String::from_utf8(body)?;
+    let mut bytes = vec![0u8; len];
+    reader.read_exact(&mut bytes)?;
+    if upload {
+        return match save_upload(&bytes) {
+            Ok(p) => respond(&mut stream, "200 OK", "application/json", json!({"path": p}).to_string().as_bytes()),
+            Err(e) => respond(&mut stream, "400 Bad Request", "application/json", json!({"error": format!("{e:#}")}).to_string().as_bytes()),
+        };
+    }
+    let body = String::from_utf8(bytes)?;
 
     match (method, path.split('?').next().unwrap_or("")) {
         ("GET", "/" | "/index.html") => respond(&mut stream, "200 OK", "text/html; charset=utf-8", PAGE.as_bytes()),

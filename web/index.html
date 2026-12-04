@@ -10,7 +10,7 @@
   --surface-0: #f4f4f1; --surface-1: #fcfcfb; --surface-2: #ecebe7; --border: #dcdad3;
   --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #85837c;
   --grid: #e6e4de;
-  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a;
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #8a5cd6;
   --gen-bg: #dbe8f8; --ins-bg: #d3f0e4; --neutral-dot: #a3a199;
   --critical: #d03b3b; --critical-bg: #fbe3e3; --changed-bg: #fdf0c8;
   --seq-lo: #cde2fb; --seq-hi: #0d366b; --div-neg: #e34948; --div-mid: #e6e4de; --div-pos: #2a78d6;
@@ -23,7 +23,7 @@
     --surface-0: #121211; --surface-1: #1a1a19; --surface-2: #242422; --border: #383835;
     --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8d85;
     --grid: #2c2c2a;
-    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #9d78e6;
     --gen-bg: #1c3350; --ins-bg: #143a2c; --neutral-dot: #6d6b65;
     --critical: #e66767; --critical-bg: #47201f; --changed-bg: #45391a;
     --seq-lo: #184f95; --seq-hi: #cde2fb; --div-neg: #e66767; --div-mid: #383835; --div-pos: #3987e5;
@@ -34,7 +34,7 @@
   --surface-0: #121211; --surface-1: #1a1a19; --surface-2: #242422; --border: #383835;
   --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8d85;
   --grid: #2c2c2a;
-  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #9d78e6;
   --gen-bg: #1c3350; --ins-bg: #143a2c; --neutral-dot: #6d6b65;
   --critical: #e66767; --critical-bg: #47201f; --changed-bg: #45391a;
   --seq-lo: #184f95; --seq-hi: #cde2fb; --div-neg: #e66767; --div-mid: #383835; --div-pos: #3987e5;
@@ -126,18 +126,25 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
 #next .path .t.diff { outline: 2px solid var(--series-2); }
 #next .path .t sub { color: var(--text-muted); font-size: 10px; margin-left: 2px; }
 #next .note { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
-#canon-out .head { font-size: 12.5px; color: var(--text-secondary); margin: 8px 0 6px; }
-#canon-out .head b, #canon-out code { font-family: var(--mono); color: var(--text-primary); }
-#canon-out .grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; font-size: 12.5px; align-items: center; }
-#canon-out .grid > .th { font-weight: 600; color: var(--text-muted); font-size: 11.5px; padding-bottom: 4px; }
-#canon-out .grid > .who { color: var(--text-secondary); border-top: 1px solid var(--grid); padding-top: 5px; }
-#canon-out .grid > .p { border-top: 1px solid var(--grid); padding-top: 5px; }
-#canon-out .grid > .hit { color: var(--text-primary); font-weight: 600; }
-#canon-out .grid > .txt { grid-column: 1 / -1; font-family: var(--mono); font-size: 12px; color: var(--text-secondary); white-space: pre-wrap; word-break: break-word; padding: 1px 0 5px; }
-#canon-out .pbar { display: flex; align-items: center; gap: 6px; }
-#canon-out .pbar i { display: block; height: 8px; border-radius: 0 4px 4px 0; min-width: 1px; max-width: 75%; }
-#canon-out .pbar b { font: 11px var(--mono); color: var(--text-secondary); font-weight: 400; }
+#canon-out .head, #cmap-out .head { font-size: 12.5px; color: var(--text-secondary); margin: 8px 0 6px; }
+#canon-out .head b, #cmap-out .head b, #canon-out code, #cmap-out code { font-family: var(--mono); color: var(--text-primary); }
+#canon-out .grid, #cmap-out .grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; font-size: 12.5px; align-items: center; }
+#canon-out .grid > .th, #cmap-out .grid > .th { font-weight: 600; color: var(--text-muted); font-size: 11.5px; padding-bottom: 4px; }
+#canon-out .grid > .who, #cmap-out .grid > .who { color: var(--text-secondary); border-top: 1px solid var(--grid); padding-top: 5px; }
+#canon-out .grid > .p, #cmap-out .grid > .p { border-top: 1px solid var(--grid); padding-top: 5px; }
+#canon-out .grid > .hit, #cmap-out .grid > .hit { color: var(--text-primary); font-weight: 600; }
+#canon-out .grid > .txt, #cmap-out .grid > .txt { grid-column: 1 / -1; font-family: var(--mono); font-size: 12px; color: var(--text-secondary); white-space: pre-wrap; word-break: break-word; padding: 1px 0 5px; }
+#canon-out .pbar, #cmap-out .pbar { display: flex; align-items: center; gap: 6px; }
+#canon-out .pbar i, #cmap-out .pbar i { display: block; height: 8px; border-radius: 0 4px 4px 0; min-width: 1px; max-width: 75%; }
+#canon-out .pbar b, #cmap-out .pbar b { font: 11px var(--mono); color: var(--text-secondary); font-weight: 400; }
 #canon-ctl select { max-width: 190px; }
+#cmap.rotating { cursor: grab; }
+#cmap-out { font-size: 12.5px; margin-top: 6px; }
+#cmap-out .near { display: grid; grid-template-columns: 92px 1fr; gap: 2px 10px; margin: 6px 0; }
+#cmap-out .near > span:nth-child(odd) { color: var(--text-secondary); display: inline-flex; gap: 5px; align-items: center; }
+#cmap-out .near code { font-family: var(--mono); font-size: 12px; }
+#cmap-out .near i.c { color: var(--text-muted); font-style: normal; font-size: 11px; }
+#cmap-out img.thumb { float: right; max-width: 120px; max-height: 96px; border-radius: 6px; margin: 0 0 6px 10px; border: 1px solid var(--border); }
 #map.dragging { cursor: grabbing; }
 </style>
 </head>
@@ -230,6 +237,26 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
       <h2>Another model's key <span class="hint">Plato's Key: one model's subject key, carried through a canonical space shared by several models, put into this one</span></h2>
       <div class="row small" id="canon-ctl"></div>
       <div id="canon-out"></div>
+    </section>
+    <section class="card" id="cmap-card" hidden>
+      <h2>Where an input sits <span class="hint">each model reads the key of what you type (its residual stream at the last token, at that model's canonical block), carried into the shared space among every known subject</span></h2>
+      <form class="row small" id="cmap-form">
+        <input type="text" id="cmap-text" placeholder="a word or phrase, e.g. hedgehog" style="flex:1;min-width:160px">
+        in <select id="cmap-rel" title="the prompt the text is read in: auto tries every relation and keeps the one whose nearest known subject is closest"></select>
+        <button class="primary" id="cmap-go">Place it</button>
+        <button type="button" id="cmap-pic" hidden title="a JPEG, PNG or WebP: CLIP reads it, and a map fitted on the known subjects' names carries it into the space">Picture…</button>
+        <input type="file" id="cmap-file" accept="image/jpeg,image/png,image/webp" hidden>
+        <button type="button" id="cmap-clear">Clear</button>
+      </form>
+      <div class="row small" style="margin-top:6px"><span>models</span><span id="cmap-models" class="row"></span></div>
+      <div class="row small" style="margin:6px 0">
+        view <select id="cmap-view"><option value="2d">2D</option><option value="3d">3D</option></select>
+        <label class="check"><input type="checkbox" id="cmap-all"> colour every relation</label>
+        <span id="cmap-hint"></span>
+      </div>
+      <svg id="cmap" viewBox="0 0 600 420" role="img" aria-label="Canonical key space map"></svg>
+      <div class="legend" id="cmap-legend"></div>
+      <div id="cmap-out"></div>
     </section>
     <section class="card">
       <h2>Feelings and traits in the latest reply <span class="hint" id="meter-hint"></span></h2>
@@ -329,6 +356,8 @@ async function run(line) {
   } catch (e) { entry.body.append(span("err", `\n${e}`)); }
   busy = false; setStatus("idle");
   if ($("nx-auto").checked) fetchNext();
+  // The map of known subjects, once, after the canonical space is loaded.
+  if (st.canon?.atlas && !cAtlas && !cAsked) { cAsked = true; run(":canon map"); }
 }
 
 function onEvent(ev, entry, isGen) {
@@ -342,6 +371,7 @@ function onEvent(ev, entry, isGen) {
       setStatus(`writing · ${live.length} tokens · ${ev.slots} slots · p(stop) ${pct(ev.p_stop)}${ev.heat ? ` · +${ev.heat.toFixed(1)} temperature` : ""}`);
       appendLiveChip(ev); schedule(); break;
     case "state": applyState(ev, isGen); break;
+    case "canon_atlas": cAtlas = ev; renderCanonMap(); break;
   }
 }
 
@@ -363,7 +393,7 @@ function applyState(next, isGen) {
   diff(prev, next.slots, isGen);
   st = next;
   $("model").textContent = `${next.model} · ${next.slots.length} slots · next pos ${next.next_pos} · KV ${next.kv_mb.toFixed(1)} MB · temp ${+next.sampler.temp.toFixed(2)}`;
-  renderStrip(); renderSide(); renderControls(); renderCanon(); drawMeters(); schedule();
+  renderStrip(); renderSide(); renderControls(); renderCanon(); renderCanonMap(); drawMeters(); schedule();
 }
 
 // LCS over token ids between the old and new context, after trimming the common
@@ -1015,8 +1045,8 @@ function canonInto() {
 }
 function renderCanon() {
   const c = st.canon, card = $("canon-card"), ctl = $("canon-ctl"), out = $("canon-out");
-  card.hidden = !c;
-  if (!c) return;
+  card.hidden = !c || c.swap === false;
+  if (card.hidden) return;
   if (!c.loaded) {
     if (canonKey !== "unloaded") { canonKey = "unloaded"; ctl.innerHTML = `<button data-canon=":canon">Load the canonical space</button> <span>${esc("out/platos/canonical/256")}</span>`; out.innerHTML = ""; }
     return;
@@ -1063,6 +1093,173 @@ $("canon-card").addEventListener("click", (e) => {
     run(`:canon swap ${$("canon-donor").value} ${$("canon-rel").value}/${$("canon-subj").value}${into ? ` | ${into}` : ""}`);
   }
 });
+// ---------- where an input sits in the canonical space (:canon embed / :canon map) ----------
+let cAtlas = null, cAsked = false, cKey = "", cPts = [], cRot = { yaw: -0.6, pitch: 0.3 }, cDrag = null;
+const MODEL_COLORS = ["--series-1", "--series-2", "--series-3", "--series-4"];
+const thumbs = new Map();   // uploaded path -> object URL, for the panel's thumbnail
+const modelColor = (name) => { if (name === "picture") return "var(--text-primary)"; const v = st.canon?.views || []; const k = Math.max(0, v.findIndex((x) => x.name === name)); return `var(${MODEL_COLORS[k % 4]})`; };
+const relColor = (k, n) => `hsl(${Math.round((k * 360) / n + 20)} 55% 52%)`;
+function renderCanonMap() {
+  const c = st.canon, card = $("cmap-card");
+  card.hidden = !(c && c.loaded && c.atlas);
+  if (card.hidden) return;
+  if (!cAtlas && !cAsked && !busy) { cAsked = true; setTimeout(() => run(":canon map"), 0); }
+  $("cmap-pic").hidden = !c.pictures || api.browser;
+  const key = `${c.dir}|${st.model}|${c.views.map((v) => v.name).join(",")}|${cAtlas ? cAtlas.relations.length : 0}`;
+  if (cKey !== key) {
+    cKey = key;
+    const prev = $("cmap-rel").value || "auto";
+    $("cmap-rel").innerHTML = `<option value="auto">auto</option><option value="none">nothing (the text alone)</option>` +
+      (cAtlas ? cAtlas.relations.map((r) => `<option value="${esc(r.name)}">${esc(r.template.replace("{}", "…"))}</option>`).join("") : "");
+    $("cmap-rel").value = [...$("cmap-rel").options].some((o) => o.value === prev) ? prev : "auto";
+    const checked = new Set([...document.querySelectorAll("#cmap-models input:checked")].map((x) => x.value));
+    const only = api.browser;   // the browser build runs one model
+    $("cmap-models").innerHTML = c.views.filter((v) => !only || v.name === c.current).map((v) => {
+      const on = checked.size ? checked.has(v.name) : (v.name === c.current || !c.current || !only);
+      const note = v.name === c.current ? " (running)" : "";
+      return `<label class="check" title="${esc(v.repo)} · resid.${v.block}${v.name === c.current ? "" : " · loaded on first use"}"><input type="checkbox" value="${esc(v.name)}"${on ? " checked" : ""}><i class="sw" style="background:${modelColor(v.name)}"></i>${esc(v.name)}${note}</label>`;
+    }).join("");
+  }
+  drawCanonMap();
+}
+function drawCanonMap() {
+  const svg = $("cmap"); svg.innerHTML = ""; cPts = [];
+  const c = st.canon, A = cAtlas, view = $("cmap-view").value;
+  svg.classList.toggle("rotating", view === "3d");
+  if (!A) { el("text", { x: 300, y: 210, "text-anchor": "middle" }, svg).textContent = "loading the map of known subjects…"; return; }
+  const inputs = c.inputs || [];
+  const latest = inputs[inputs.length - 1];
+  const relIdx = latest?.relation ? A.relations.findIndex((r) => r.name === latest.relation) : -1;
+  const colorAll = $("cmap-all").checked;
+  $("cmap-hint").textContent = `${A.subjects.length} known subjects · PC1–3 hold ${A.explained.map((e) => (100 * e).toFixed(0) + "%").join(", ")} of their spread${view === "3d" ? " · drag to rotate" : ""}`;
+  // Extents: the middle 98% of the subjects, and every input point.
+  const q = (arr, f) => { const s = [...arr].sort((a, b) => a - b); return s[Math.round(f * (s.length - 1))]; };
+  const ins = inputs.flatMap((x) => x.points.map((p) => p.xyz));
+  const ext = [0, 1, 2].map((k) => {
+    const vals = A.subjects.map((s) => s[3 + k]);
+    let lo = Math.min(q(vals, 0.01), ...ins.map((p) => p[k])), hi = Math.max(q(vals, 0.99), ...ins.map((p) => p[k]));
+    const pad = (hi - lo) * 0.05; return [lo - pad, hi + pad];
+  });
+  const W = 600, H = 420;
+  const clampK = (v, k) => Math.max(ext[k][0], Math.min(ext[k][1], v));
+  let project;
+  if (view === "2d") {
+    const m = { l: 14, r: 14, t: 12, b: 22 };
+    project = ([x, y]) => ({ X: m.l + ((clampK(x, 0) - ext[0][0]) / (ext[0][1] - ext[0][0])) * (W - m.l - m.r), Y: H - m.b - ((clampK(y, 1) - ext[1][0]) / (ext[1][1] - ext[1][0])) * (H - m.t - m.b), d: 0 });
+    const o = project([0, 0]);
+    el("line", { x1: m.l, x2: W - m.r, y1: o.Y, y2: o.Y, class: "grid" }, svg); el("line", { x1: o.X, x2: o.X, y1: m.t, y2: H - m.b, class: "grid" }, svg);
+    el("text", { x: W - m.r, y: H - 4, "text-anchor": "end" }, svg).textContent = "PC1 →";
+    el("text", { x: 4, y: m.t + 4 }, svg).textContent = "PC2 ↑";
+  } else {
+    const nrm = (v, k) => ((clampK(v, k) - ext[k][0]) / (ext[k][1] - ext[k][0])) * 2 - 1;
+    const sc = Math.min(W, H) * 0.36, cx = W / 2, cy = H / 2 + 6;
+    const [cyw, syw, cp, sp] = [Math.cos(cRot.yaw), Math.sin(cRot.yaw), Math.cos(cRot.pitch), Math.sin(cRot.pitch)];
+    const raw = (x, y, z) => { const x1 = x * cyw - z * syw, z1 = x * syw + z * cyw; return { X: cx + sc * x1, Y: cy - sc * (y * cp - z1 * sp), d: y * sp + z1 * cp }; };
+    project = ([x, y, z]) => raw(nrm(x, 0), nrm(y, 1), nrm(z, 2));
+    for (const a of [-1, 1]) for (const b of [-1, 1]) for (const [p, p2] of [[[-1, a, b], [1, a, b]], [[a, -1, b], [a, 1, b]], [[a, b, -1], [a, b, 1]]]) {
+      const P = raw(...p), Q = raw(...p2); el("line", { x1: P.X, y1: P.Y, x2: Q.X, y2: Q.Y, class: "grid" }, svg);
+    }
+    ["PC1", "PC2", "PC3"].forEach((t, k) => { const e = [-1, -1, -1]; e[k] = 1; const P = raw(...e); el("text", { x: P.X + 4, y: P.Y + 4 }, svg).textContent = t; });
+  }
+  // Known subjects, far to near.
+  const nearSet = new Map();
+  if (latest) for (const p of latest.points) for (const n of p.nearest.slice(0, 3)) nearSet.set(n.i, n);
+  const items = A.subjects.map((s, i) => ({ s, i, p: project([s[3], s[4], s[5]]) })).sort((a, b) => b.p.d - a.p.d);
+  const g = el("g", {}, svg);
+  for (const { s, i, p } of items) {
+    const inRel = s[2] === relIdx, near = nearSet.has(i);
+    const fill = colorAll ? relColor(s[2], A.relations.length) : inRel || near ? "var(--text-secondary)" : "var(--neutral-dot)";
+    el("circle", { cx: p.X, cy: p.Y, r: near ? 3.5 : inRel ? 2.6 : 2, fill, "fill-opacity": colorAll ? 0.75 : inRel || near ? 0.9 : 0.35 }, g);
+    cPts.push({ x: p.X, y: p.Y, label: `<b>${esc(s[0])}</b> → ${esc(s[1])}<br>${esc(A.relations[s[2]].name.replace(/_/g, " "))}${s[6] ? " · held out of the fit" : ""}` });
+  }
+  // Inputs: one point per model, joined to their mean; older ones faded.
+  const labels = [];
+  inputs.forEach((inp, k) => {
+    const old = k !== inputs.length - 1, op = old ? 0.35 : 1;
+    const P = inp.points.map((pt) => ({ pt, p: project(pt.xyz) }));
+    const mean = [0, 1, 2].map((d) => P.reduce((a, x) => a + x.pt.xyz[d], 0) / P.length);
+    const M = project(mean);
+    for (const { pt, p } of P) {
+      if (P.length > 1) el("line", { x1: M.X, y1: M.Y, x2: p.X, y2: p.Y, stroke: modelColor(pt.model), "stroke-width": 1.5, "stroke-opacity": op * 0.8 }, svg);
+    }
+    for (const { pt, p } of P) {
+      if (pt.model === "picture") {
+        const r = old ? 5 : 7;
+        el("rect", { x: p.X - r, y: p.Y - r, width: 2 * r, height: 2 * r, transform: `rotate(45 ${p.X} ${p.Y})`, fill: "var(--text-primary)", "fill-opacity": op, stroke: "var(--surface-1)", "stroke-width": 1.5 }, svg);
+      } else
+      el("circle", { cx: p.X, cy: p.Y, r: old ? 4 : 6, fill: modelColor(pt.model), "fill-opacity": op, stroke: "var(--surface-1)", "stroke-width": 1.5 }, svg);
+      cPts.push({ x: p.X, y: p.Y, label: `<b>${esc(inp.text)}</b> · ${esc(pt.model)}<br>in <code>${esc(inp.prompt)}</code><br>nearest: ${pt.nearest.slice(0, 3).map((n) => `${esc(n.subject)} (${n.cos.toFixed(2)})`).join(", ")}` });
+    }
+    labels.push({ X: M.X, Y: M.Y, text: inp.text, old });
+  });
+  // Labels: the nearest subjects of the latest input, then the inputs on top.
+  const named = new Set();
+  for (const [i, n] of nearSet) {
+    if (named.has(n.subject)) continue;   // one label per name (France under capital, language, currency)
+    named.add(n.subject);
+    const s = A.subjects[i], p = project([s[3], s[4], s[5]]);
+    el("text", { x: p.X + 5, y: p.Y - 4, style: "fill:var(--text-secondary)" }, svg).textContent = n.subject;
+  }
+  for (const L of labels) el("text", { x: L.X + 9, y: L.Y + 4, style: `fill:var(--text-primary);font-weight:${L.old ? 400 : 700};opacity:${L.old ? 0.6 : 1}` }, svg).textContent = L.text;
+  $("cmap-legend").innerHTML = (latest ? latest.points.map((p) => p.model === "picture" ? `<span><i class="sw box" style="background:var(--text-primary);transform:rotate(45deg) scale(.8)"></i>picture, through CLIP</span>` : `<span><i class="sw" style="background:${modelColor(p.model)}"></i>${esc(p.model)}</span>`).join("") : "") +
+    (colorAll ? A.relations.map((r, k) => `<span><i class="sw" style="background:${relColor(k, A.relations.length)}"></i>${esc(r.name.replace(/_/g, " "))}</span>`).join("")
+      : `<span><i class="sw" style="background:var(--neutral-dot)"></i>known subject</span>${relIdx >= 0 ? `<span><i class="sw" style="background:var(--text-secondary)"></i>${esc(A.relations[relIdx].name.replace(/_/g, " "))}</span>` : ""}`);
+  renderCanonOut(latest, A);
+}
+function renderCanonOut(L, A) {
+  const out = $("cmap-out");
+  if (!L) {
+    const r = A.retrieval.map(([k, v]) => v), med = r.length ? [...r].sort((a, b) => a - b)[Math.floor(r.length / 2)] : 0;
+    out.innerHTML = `<div class="small">Each dot is a known subject: its key in each model that has it, carried into the space and averaged. On held-out subjects, one model's key finds the same subject among another model's ${A.subjects.length} points ${(100 * Math.min(...r)).toFixed(0)}–${(100 * Math.max(...r)).toFixed(0)}% of the time (median ${(100 * med).toFixed(0)}%; chance ${(100 / A.subjects.length).toFixed(2)}%). Type something to see where it lands in each model.</div>`;
+    return;
+  }
+  const pairs = L.pairs.length ? `<div class="small" style="margin-top:4px">Agreement, as the cosine between two models' points: ${L.pairs.map((p) => `${esc(p.a)}–${esc(p.b)} <b style="color:var(--text-primary)">${p.cos.toFixed(2)}</b>`).join(" · ")}. For comparison, on held-out known subjects the median is ${L.baseline.same.toFixed(2)} for the same subject and ${L.baseline.other.toFixed(2)} for two subjects of one relation.</div>` : "";
+  const near = `<div class="near">${L.points.map((p) => `<span><i class="sw" style="background:${modelColor(p.model)}"></i>${esc(p.model)}</span><span>${p.nearest.slice(0, 5).map((n) => `<code>${esc(n.subject)}</code> <i class="c">${esc(n.relation.replace(/_/g, " "))} ${n.cos.toFixed(2)}</i>`).join(" · ")}</span>`).join("")}</div>`;
+  let ask = "";
+  if (L.ask && L.ask.rows) {
+    const a = L.ask, bar = (p, color) => `<div class="pbar"><i style="width:${Math.max(0.5, 75 * p).toFixed(1)}%;background:${color}"></i><b>${(100 * p).toFixed(1)}%</b></div>`;
+    ask = `<div class="head" style="margin-top:8px"><b>${esc(a.recipient)}</b> on <code>${esc(a.prompt)}</code> with each model's key for <b>${esc(L.text)}</b> swapped in: does it answer like the nearest known subject, <b>${esc(a.near_subject)}</b>?</div>
+      <div class="grid"><span class="th"></span><span class="th">p(${esc(a.near_answer)})</span><span class="th">p(${esc(a.prompt_answer)})</span>
+      ${a.rows.map((r) => `<span class="who${r.says_key ? " hit" : ""}">${r.says_key ? "✓ " : r.says_prompt ? "= " : ""}${esc(r.label)}</span>
+        <span class="p">${bar(r.p_key, "var(--series-1)")}</span><span class="p">${bar(r.p_prompt, "var(--series-2)")}</span>
+        <span class="txt">${esc(a.prompt)}<b style="color:var(--text-primary);font-weight:600">${esc(r.text)}</b></span>`).join("")}</div>`;
+  }
+  const head = L.kind === "picture"
+    ? `${thumbs.has(L.path) ? `<img class="thumb" src="${thumbs.get(L.path)}" alt="">` : ""}<div class="head">The picture <b>${esc(L.text)}</b>, read by CLIP (${esc(L.prompt.replace(/^CLIP /, ""))}) and carried into the space by a map fitted on the known subjects' names; nearest known subjects by cosine:</div>`
+    : `<div class="head"><b>${esc(L.text)}</b> read in <code>${esc(L.prompt)}</code>${L.auto ? " (auto)" : ""}; nearest known subjects by cosine:</div>`;
+  const askHead = L.kind === "picture" && L.ask?.rows ? ask.replace("with each model's key for", "with the picture's key for") : ask;
+  out.innerHTML = `${head}${near}${pairs}<div id="canon-ask" style="clear:both">${askHead}</div>`;
+}
+$("cmap-form").onsubmit = (e) => {
+  e.preventDefault(); const text = $("cmap-text").value.trim(); if (!text || busy) return;
+  const models = [...document.querySelectorAll("#cmap-models input:checked")].map((x) => x.value);
+  if (!models.length) return;
+  run(`:canon embed rel=${$("cmap-rel").value} models=${models.join(",")} ${text}`);
+};
+$("cmap-clear").onclick = () => !busy && run(":canon clear");
+$("cmap-pic").onclick = () => !busy && $("cmap-file").click();
+$("cmap-file").onchange = async () => {
+  const f = $("cmap-file").files[0]; $("cmap-file").value = "";
+  if (!f || busy) return;
+  const res = await fetch("/api/upload", { method: "POST", body: f }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
+  if (res.error) { note(`upload: ${res.error}`); return; }
+  thumbs.set(res.path, URL.createObjectURL(f));
+  const rel = $("cmap-rel").value;
+  run(`:canon picture${rel !== "auto" && rel !== "none" ? ` rel=${rel}` : ""} ${res.path}`);
+};
+$("cmap-view").onchange = $("cmap-all").onchange = () => cAtlas && drawCanonMap();
+$("cmap").addEventListener("pointerdown", (e) => { if ($("cmap-view").value !== "3d") return; cDrag = { x: e.clientX, y: e.clientY, ...cRot }; $("cmap").setPointerCapture(e.pointerId); });
+$("cmap").addEventListener("pointermove", (e) => { if (!cDrag) return; cRot.yaw = cDrag.yaw + (e.clientX - cDrag.x) * 0.01; cRot.pitch = Math.max(-1.45, Math.min(1.45, cDrag.pitch + (e.clientY - cDrag.y) * 0.01)); tip(null); requestAnimationFrame(drawCanonMap); });
+$("cmap").addEventListener("pointerup", () => { cDrag = null; });
+$("cmap").addEventListener("dblclick", () => { cRot = { yaw: -0.6, pitch: 0.3 }; drawCanonMap(); });
+$("cmap").addEventListener("mousemove", (e) => {
+  if (cDrag) return;
+  const [x, y] = svgPoint($("cmap"), e);
+  let best = null, bd = 10;
+  for (const p of cPts) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p; } }
+  tip(best && best.label, e);
+});
+$("cmap").addEventListener("mouseleave", () => tip(null));
 document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => !busy && run(b.dataset.cmd)));
 addEventListener("resize", schedule);
 

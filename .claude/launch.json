@@ -4,14 +4,44 @@
     {
       "name": "playground",
       "runtimeExecutable": "cargo",
-      "runtimeArgs": ["run", "--release", "--features", "metal", "--", "--serve", "127.0.0.1:8077"],
+      "runtimeArgs": [
+        "run",
+        "--release",
+        "--features",
+        "metal",
+        "--",
+        "--serve",
+        "127.0.0.1:8077"
+      ],
       "port": 8077
     },
     {
       "name": "playground-8078",
       "runtimeExecutable": "cargo",
-      "runtimeArgs": ["run", "--release", "--features", "metal", "--", "--serve", "127.0.0.1:8078"],
+      "runtimeArgs": [
+        "run",
+        "--release",
+        "--features",
+        "metal",
+        "--",
+        "--serve",
+        "127.0.0.1:8078"
+      ],
       "port": 8078
+    },
+    {
+      "name": "wasm-site",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8090",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "out/site"
+      ],
+      "port": 8090
     }
   ]
 }

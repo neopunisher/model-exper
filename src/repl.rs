@@ -28,6 +28,7 @@ use candle_core::{D, DType, Device, Tensor};
 use serde_json::{Value, json};
 
 use crate::align::Fact;
+use crate::atlas::{self, Atlas};
 use crate::canonical::{self, Canonical};
 use crate::persona::{self, PersonaData, PersonaSpace};
 use crate::{
@@ -149,6 +150,16 @@ canonical key space (Plato's Key: one shared space for several models' subject k
   :canon swap DONOR REL/SUBJECT [| SUBJECT]   run this model on another subject's prompt with DONOR's key
                           for SUBJECT, carried through the space: does it answer SUBJECT? Compared with no
                           swap, this model's own key, and the donor key rotated at random. The context is untouched.
+  :canon embed [rel=RELATION|auto|none] [models=a,b|all] TEXT   read TEXT's key in each model (in RELATION's
+                          prompt, e.g. "The capital of TEXT"; auto, the default, tries every relation and keeps the
+                          one whose nearest known subject is closest; none, the text alone), place it in the space
+                          and list the nearest known subjects. Other models load on first use. This model then
+                          answers the relation's prompt for another subject with each model's key swapped in.
+  :canon picture [rel=RELATION] PATH   a picture (JPEG, PNG or WebP) into the space through CLIP, with a map
+                          fitted on the known subjects' names (examples/canonical_pictures.rs); its nearest
+                          known subjects, and this model answering the relation's prompt with it as the key
+  :canon map              send the map of every known subject (for the playground)
+  :canon clear | drop     forget the embedded inputs | unload the other models
 automation (run during :gen, right after a token is made)
   :every N CMD            e.g.  :every 32 :evict 4 256
   :when TEXT CMD          e.g.  :when "sorry" :del /sorry/
@@ -1657,6 +1668,7 @@ pub fn switch_model(s: &mut Session, c: &mut Ctx, repo: &str, revision: &str) ->
     c.persona = None;
     if let Some(cs) = &mut c.canon {
         cs.last = None;
+        cs.probes.retain(|n, _| cs.space.view(n).is_none_or(|v| v.repo != repo));
     }
     let m = s.model();
     outln!("now running {repo}: {} · {} blocks · hidden {} · {:?}", m.cfg.model_type, m.n_layers(), m.hidden_size(), m.dtype());
@@ -1864,13 +1876,108 @@ struct CanonState {
     /// fact (from out/platos/<repo>/, written by examples/platos_key.rs).
     donors: HashMap<String, (Vec<Vec<f32>>, Vec<bool>)>,
     last: Option<Value>,
+    /// Every known subject placed in the space (atlas.json next to the space).
+    atlas: Option<Atlas>,
+    /// Other models in the space, loaded for `:canon embed`: name -> (model, tokenizer).
+    probes: HashMap<String, (Arc<Model>, Arc<Tok>)>,
+    /// The latest `:canon embed` results, oldest first.
+    inputs: Vec<Value>,
+    /// CLIP and its map into the space, for `:canon picture` (loaded on first use).
+    #[cfg(not(target_arch = "wasm32"))]
+    clip: Option<(crate::vision::Clip, crate::vision::PictureMap)>,
 }
 
 fn canon_load(dir: &Path) -> Result<CanonState> {
     let space = Canonical::load(dir)
         .with_context(|| format!("no canonical space in {} (examples/platos_canonical.rs makes one)", dir.display()))?;
     let facts = crate::align::read_facts(FACTS_DIR)?;
-    Ok(CanonState { dir: dir.to_path_buf(), space, facts, donors: HashMap::new(), last: None })
+    let mut cs = CanonState {
+        dir: dir.to_path_buf(),
+        space,
+        facts,
+        donors: HashMap::new(),
+        last: None,
+        atlas: None,
+        probes: HashMap::new(),
+        inputs: Vec::new(),
+        #[cfg(not(target_arch = "wasm32"))]
+        clip: None,
+    };
+    cs.atlas = match Atlas::load(dir) {
+        Ok(a) if a.dim == cs.space.dim && a.entries.len() <= cs.facts.len() => Some(a),
+        _ => canon_build_atlas(&mut cs).map_err(|e| outln!("no map of known subjects: {e:#}")).ok(),
+    };
+    Ok(cs)
+}
+
+/// A canonical space and its atlas from bytes, for hosts without files (the browser).
+/// `:canon swap` needs the donors' cached keys and is not available there.
+pub fn set_canonical(c: &mut Ctx, space: Canonical, atlas: Atlas) {
+    let facts = atlas.entries.iter().map(|e| e.fact()).collect();
+    c.canon = Some(CanonState {
+        dir: PathBuf::from("(bundled)"),
+        space,
+        facts,
+        donors: HashMap::new(),
+        last: None,
+        atlas: Some(atlas),
+        probes: HashMap::new(),
+        inputs: Vec::new(),
+        #[cfg(not(target_arch = "wasm32"))]
+        clip: None,
+    });
+}
+
+/// Place every fact from the models' cached keys, and save the result next to the space.
+fn canon_build_atlas(cs: &mut CanonState) -> Result<Atlas> {
+    outln!("placing the known subjects in the space (once; saved as atlas.json)");
+    let names: Vec<String> = cs.space.views.iter().map(|v| v.name.clone()).collect();
+    let mut have = Vec::new();
+    for n in &names {
+        match canon_donor(cs, n) {
+            Ok(_) => have.push(n.clone()),
+            Err(e) => outln!("  {n}: {e:#}"),
+        }
+    }
+    let keys: Vec<(&str, &[Vec<f32>])> = have.iter().map(|n| (n.as_str(), cs.donors[n].0.as_slice())).collect();
+    let a = Atlas::build(&cs.space, &cs.facts, &keys)?;
+    a.save(&cs.dir)?;
+    Ok(a)
+}
+
+/// Percentage of memory free (macOS `memory_pressure`); None where unknown.
+#[cfg(feature = "hub")]
+fn free_percent() -> Option<u32> {
+    let out = std::process::Command::new("memory_pressure").output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().find(|l| l.contains("free percentage"))?;
+    line.rsplit(':').next()?.trim().trim_end_matches('%').parse().ok()
+}
+
+/// Another model of the space, for reading keys: loaded on first use and kept.
+fn canon_probe(cs: &mut CanonState, s: &Session, name: &str) -> Result<(Arc<Model>, Arc<Tok>)> {
+    if let Some((m, t)) = cs.probes.get(name) {
+        return Ok((m.clone(), t.clone()));
+    }
+    let v = cs.space.view(name).with_context(|| format!("{name} is not in the canonical space"))?;
+    ensure!(!v.repo.is_empty(), "the canonical space does not record {name}'s repo");
+    #[cfg(feature = "hub")]
+    {
+        if let Some(p) = free_percent() {
+            ensure!(p >= 25, "only {p}% of memory is free: not loading {} (:canon drop unloads the others)", v.repo);
+        }
+        outln!("loading {} to read its keys (:canon drop unloads it)", v.repo);
+        let dir = resolve_model(&v.repo, "main")?;
+        let (ns, tok) = open_model(&dir, s.model().device(), s.model().dtype())?;
+        let (m, tok) = (ns.model().clone(), Arc::new(tok));
+        cs.probes.insert(name.to_string(), (m.clone(), tok.clone()));
+        Ok((m, tok))
+    }
+    #[cfg(not(feature = "hub"))]
+    {
+        let _ = s;
+        bail!("{name} can't be loaded here: only the running model reads keys in this build")
+    }
 }
 
 /// A fact by "relation/subject" or a bare subject (case ignored), preferring
@@ -2032,7 +2139,25 @@ fn canon_cmd(s: &mut Session, c: &mut Ctx, rest: &str) -> Result<()> {
             cs.last = Some(v.clone());
             emit(|| v);
         }
-        other => bail!(":canon {other}? :canon [load DIM|DIR] | facts [RELATION] | swap DONOR REL/SUBJECT [| SUBJECT]"),
+        "map" => {
+            let a = cs.atlas.as_ref().context("no map of known subjects for this space")?;
+            let v = canon_atlas_json(a);
+            outln!("{} known subjects in {} relations · PC1–3 hold {:.0}%, {:.0}%, {:.0}% of their spread", a.entries.len(), a.relations().len(),
+                100.0 * a.explained[0], 100.0 * a.explained[1], 100.0 * a.explained[2]);
+            emit(|| v);
+        }
+        "embed" => canon_embed(s, c, args)?,
+        "picture" => canon_picture(s, c, args)?,
+        "clear" => {
+            cs.inputs.clear();
+            outln!("cleared the embedded inputs");
+        }
+        "drop" => {
+            let n = cs.probes.len();
+            cs.probes.clear();
+            outln!("unloaded {n} other model(s)");
+        }
+        other => bail!(":canon {other}? :canon [load DIM|DIR] | facts [RELATION] | swap DONOR REL/SUBJECT [| SUBJECT] | embed [rel=R] [models=..] TEXT | map | clear | drop"),
     }
     Ok(())
 }
@@ -2065,5 +2190,242 @@ fn canon_state(c: &Ctx) -> Value {
         "current": cs.space.view_for_repo(&c.model_name).map(|v| v.name.clone()),
         "relations": relations,
         "last": cs.last,
+        "atlas": cs.atlas.as_ref().map(|a| json!({"n": a.entries.len(), "explained": a.explained})),
+        "probes": cs.probes.keys().collect::<Vec<_>>(),
+        "inputs": cs.inputs,
+        "swap": !cs.dir.starts_with("(bundled)"),
+        "pictures": !cfg!(target_arch = "wasm32") && cs.dir.join("pictures.json").exists(),
     })
+}
+
+/// The map for the page: relations, and per subject [x, y, z, relation index, held out].
+fn canon_atlas_json(a: &Atlas) -> Value {
+    let rels = a.relations();
+    let ri = |r: &str| rels.iter().position(|(n, _)| n == r).unwrap_or(0);
+    let mut ret: Vec<(&String, &f64)> = a.retrieval.iter().collect();
+    ret.sort_by(|x, y| x.0.cmp(y.0));
+    json!({
+        "t": "canon_atlas",
+        "dim": a.dim,
+        "explained": a.explained,
+        "relations": rels.iter().map(|(n, t)| json!({"name": n, "template": t})).collect::<Vec<_>>(),
+        "retrieval": ret.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+        "subjects": a.entries.iter().map(|e| json!([e.subject, e.answers[0], ri(&e.relation), (e.xyz[0] * 1000.0).round() / 1000.0,
+            (e.xyz[1] * 1000.0).round() / 1000.0, (e.xyz[2] * 1000.0).round() / 1000.0, e.test])).collect::<Vec<_>>(),
+    })
+}
+
+/// `:canon embed [rel=RELATION] [models=a,b|all] TEXT`.
+fn canon_embed(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
+    let mut rel: Option<String> = Some("auto".into());
+    let mut models: Option<String> = None;
+    let mut rest = args.trim();
+    loop {
+        let (w, r) = word(rest);
+        match w.split_once('=') {
+            Some(("rel", v)) => rel = (!v.is_empty() && v != "none" && v != "alone").then(|| v.to_string()),
+            Some(("models", v)) => models = Some(v.to_string()),
+            _ => break,
+        }
+        rest = r.trim();
+    }
+    let text = rest.trim();
+    ensure!(!text.is_empty(), ":canon embed [rel=RELATION] [models=a,b|all] TEXT");
+    let model_name = c.model_name.clone();
+    let cs = c.canon.as_mut().unwrap();
+    let atlas = cs.atlas.clone().context("no map of known subjects for this space")?;
+    let current = cs.space.view_for_repo(&model_name).map(|v| v.name.clone());
+    let all: Vec<String> = cs.space.views.iter().map(|v| v.name.clone()).collect();
+    let names: Vec<String> = match models.as_deref() {
+        Some("all") => all.clone(),
+        Some(list) => list.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+        None => vec![current.clone().with_context(|| format!("{model_name} is not in the canonical space: pass models=NAME,.. ({})", all.join(", ")))?],
+    };
+    for n in &names {
+        ensure!(all.contains(n), "no model {n:?} in the space: one of {}", all.join(", "));
+    }
+    let rels = atlas.relations();
+    // The relations to try: one, every one (auto), or none (the text alone).
+    let tries: Vec<Option<(String, String)>> = match rel.as_deref() {
+        Some("auto") => rels.iter().cloned().map(Some).collect(),
+        Some(r) => vec![Some(rels.iter().find(|(n, _)| n == r).cloned().with_context(|| format!("no relation {r:?} (:canon facts lists them)"))?)],
+        None => vec![None],
+    };
+    // Each model's key for the text in each prompt tried, and its point in the space.
+    let mut found: Vec<Vec<(String, Vec<f32>, nalgebra::DVector<f64>)>> = vec![Vec::new(); tries.len()];
+    for n in &names {
+        let v = cs.space.view(n).unwrap().clone();
+        let probe = if Some(n) == current.as_ref() { None } else { Some(canon_probe(cs, s, n)?) };
+        for (t, tr) in tries.iter().enumerate() {
+            let pre = atlas::prefix(tr.as_ref().map(|x| x.1.as_str()), text);
+            let k = match &probe {
+                None => atlas::key(s.model(), &c.tok, &pre, v.block)?,
+                Some((model, tok)) => atlas::key(model, tok, &pre, v.block)?,
+            };
+            let p = v.to_canonical(&k);
+            found[t].push((n.clone(), k, p));
+        }
+    }
+    // Auto: the relation whose nearest known subject is closest, averaged over models.
+    let best = (0..tries.len())
+        .max_by(|&a, &b| {
+            let fit = |t: usize| {
+                let r = tries[t].as_ref().map(|x| x.0.as_str());
+                found[t].iter().map(|(_, _, p)| atlas.nearest(p, 1, r).first().map_or(0.0, |x| x.1)).sum::<f64>()
+            };
+            fit(a).total_cmp(&fit(b))
+        })
+        .unwrap_or(0);
+    let auto = rel.as_deref() == Some("auto");
+    let rel = tries[best].as_ref().map(|x| x.0.clone());
+    let template = tries[best].as_ref().map(|x| x.1.clone());
+    let pre = atlas::prefix(template.as_deref(), text);
+    let pts = std::mem::take(&mut found[best]);
+    let near = |p: &nalgebra::DVector<f64>, r: Option<&str>, k: usize| -> Vec<Value> {
+        atlas.nearest(p, k, r).into_iter().map(|(j, cos)| {
+            let e = &atlas.entries[j];
+            json!({"relation": e.relation, "subject": e.subject, "answer": e.answers[0], "cos": (cos * 1000.0).round() / 1000.0, "i": j})
+        }).collect()
+    };
+    let label = |v: &Value| format!("{} ({}) {:.2}", v["subject"].as_str().unwrap_or(""), v["relation"].as_str().unwrap_or("").replace('_', " "), v["cos"].as_f64().unwrap_or(0.0));
+    outln!(
+        "{:?} {}{}",
+        text,
+        match &template { Some(t) => format!("in {:?}", t.replace("{}", text)), None => "on its own".into() },
+        if auto { " (auto: the relation whose prompt fits it best)" } else { "" }
+    );
+    let mut points = Vec::new();
+    for (n, _, p) in &pts {
+        let xyz = atlas.project(p);
+        let nn = near(p, None, 6);
+        let nr = rel.as_deref().map(|r| near(p, Some(r), 4));
+        outln!("  {n:<8} nearest: {}", nn.iter().take(4).map(label).collect::<Vec<_>>().join(" · "));
+        if let Some(nr) = &nr {
+            outln!("  {:<8} in {}: {}", "", rel.as_deref().unwrap_or_default().replace('_', " "), nr.iter().take(3).map(label).collect::<Vec<_>>().join(" · "));
+        }
+        points.push(json!({"model": n, "xyz": xyz.map(|x| (x * 1000.0).round() / 1000.0), "nearest": nn, "in_relation": nr}));
+    }
+    // Do the models agree? Cosine between their points, about the map's centre.
+    let mut pairs = Vec::new();
+    for i in 0..pts.len() {
+        for j in i + 1..pts.len() {
+            let (a, b) = (&pts[i].2 - &atlas.centre, &pts[j].2 - &atlas.centre);
+            let cos = a.dot(&b) / (a.norm() * b.norm()).max(1e-30);
+            pairs.push(json!({"a": pts[i].0, "b": pts[j].0, "cos": (cos * 1000.0).round() / 1000.0}));
+        }
+    }
+    if !pairs.is_empty() {
+        outln!("  agreement (cosine between models' points; on held-out known subjects the median is {:.2} for the same subject, {:.2} for another of its relation): {}", atlas.agree_same, atlas.agree_other, pairs.iter().map(|p| format!("{}–{} {:.2}", p["a"].as_str().unwrap(), p["b"].as_str().unwrap(), p["cos"].as_f64().unwrap())).collect::<Vec<_>>().join(" · "));
+    }
+
+    // With a relation: this model answers its prompt for another subject with each key
+    // swapped in, scored on the nearest known subject's answer.
+    let mut ask = Value::Null;
+    if let (Some(r), Some(cur)) = (&rel, &current) {
+        let vb = cs.space.view(cur).unwrap().clone();
+        let mean = pts.iter().fold(nalgebra::DVector::zeros(cs.space.dim), |a, p| a + &p.2) / pts.len() as f64;
+        let yi = atlas.nearest(&mean, 1, Some(r)).first().map(|x| x.0).context("no subjects in this relation")?;
+        let y = atlas.entries[yi].fact();
+        let x = (0..cs.facts.len())
+            .filter(|&i| cs.facts[i].relation == *r && cs.facts[i].differs(&y))
+            .find(|&i| crate::align::encode(&c.tok, &cs.facts[i]).ok().flatten().is_some())
+            .map(|i| cs.facts[i].clone())
+            .context("no other subject of this relation to put the key into")?;
+        let mut keys: Vec<(String, Option<Vec<f32>>)> = vec![("no swap".into(), None)];
+        for (n, k, p) in &pts {
+            let key = if n == cur { k.clone() } else { vb.from_canonical(p) };
+            keys.push((if n == cur { format!("{n}'s key (this model)") } else { format!("{n}'s key, via the space") }, Some(key)));
+        }
+        let model = s.model().clone();
+        let rows = canonical::trials(&model, &c.tok, &s.eos, &x, &y, vb.block, keys, 8)?;
+        outln!("  {cur} on {:?} with the key swapped in · p({}) is the nearest subject's ({}) answer, p({}) the prompt's", x.prompt, y.answers[0], y.subject, x.answers[0]);
+        for r in &rows {
+            outln!("    {:<30} p({}) {:>5.1}%  p({}) {:>5.1}%  {:?}", r.label, y.answers[0], 100.0 * r.p_key, x.answers[0], 100.0 * r.p_prompt, r.text);
+        }
+        ask = json!({"recipient": cur, "prompt": x.prompt, "prompt_subject": x.subject, "prompt_answer": x.answers[0],
+            "near_subject": y.subject, "near_answer": y.answers[0], "rows": rows});
+    }
+    let v = json!({"t": "canon_embed", "text": text, "relation": rel, "auto": auto, "prompt": pre, "points": points, "pairs": pairs, "ask": ask,
+        "baseline": {"same": atlas.agree_same, "other": atlas.agree_other}});
+    cs.inputs.push(v.clone());
+    if cs.inputs.len() > 8 {
+        cs.inputs.remove(0);
+    }
+    emit(|| v);
+    Ok(())
+}
+
+/// `:canon picture [rel=RELATION] PATH`: a picture into the space through CLIP.
+#[cfg(not(target_arch = "wasm32"))]
+fn canon_picture(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
+    let mut rest = args.trim();
+    let mut rel: Option<String> = None;
+    if let (w, r) = word(rest)
+        && let Some(v) = w.strip_prefix("rel=")
+    {
+        rel = (!v.is_empty() && v != "auto").then(|| v.to_string());
+        rest = r.trim();
+    }
+    ensure!(!rest.is_empty(), ":canon picture [rel=RELATION] PATH");
+    let path = PathBuf::from(rest);
+    let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+    let model_name = c.model_name.clone();
+    let cs = c.canon.as_mut().unwrap();
+    let atlas = cs.atlas.clone().context("no map of known subjects for this space")?;
+    if cs.clip.is_none() {
+        let pm = crate::vision::PictureMap::load(&cs.dir)
+            .with_context(|| format!("no picture map in {} (examples/canonical_pictures.rs fits it)", cs.dir.display()))?;
+        outln!("loading CLIP ({}) for pictures", crate::vision::CLIP_REPO);
+        cs.clip = Some((crate::vision::Clip::open(s.model().device())?, pm));
+    }
+    let (clip, pm) = cs.clip.as_ref().unwrap();
+    let e = clip.image(&bytes)?;
+    let p = pm.picture_point(&e);
+    let xyz = atlas.project(&p);
+    let nn: Vec<Value> = atlas
+        .nearest(&p, 6, None)
+        .into_iter()
+        .map(|(j, cos)| {
+            let e = &atlas.entries[j];
+            json!({"relation": e.relation, "subject": e.subject, "answer": e.answers[0], "cos": (cos * 1000.0).round() / 1000.0, "i": j})
+        })
+        .collect();
+    let name = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+    outln!("{name} through CLIP: nearest {}", nn.iter().take(5).map(|v| format!("{} ({}) {:.2}", v["subject"].as_str().unwrap_or(""), v["relation"].as_str().unwrap_or("").replace('_', " "), v["cos"].as_f64().unwrap_or(0.0))).collect::<Vec<_>>().join(" · "));
+    let rel = rel.or_else(|| nn.first().and_then(|v| v["relation"].as_str()).map(String::from));
+
+    // This model answers the relation's prompt for another subject with the picture's key.
+    let mut ask = Value::Null;
+    if let (Some(r), Some(vb)) = (&rel, cs.space.view_for_repo(&model_name).cloned()) {
+        let yi = atlas.nearest(&p, 1, Some(r)).first().map(|x| x.0).context("no subjects in this relation")?;
+        let y = atlas.entries[yi].fact();
+        let x = (0..cs.facts.len())
+            .filter(|&i| cs.facts[i].relation == *r && cs.facts[i].differs(&y))
+            .find(|&i| crate::align::encode(&c.tok, &cs.facts[i]).ok().flatten().is_some())
+            .map(|i| cs.facts[i].clone())
+            .context("no other subject of this relation to put the key into")?;
+        let model = s.model().clone();
+        let keys = vec![("no swap".to_string(), None), ("the picture's key, via the space".to_string(), Some(vb.from_canonical(&p)))];
+        let rows = canonical::trials(&model, &c.tok, &s.eos, &x, &y, vb.block, keys, 8)?;
+        outln!("  {} on {:?} with the picture's key swapped in · p({}) is the nearest subject's ({}) answer", vb.name, x.prompt, y.answers[0], y.subject);
+        for r in &rows {
+            outln!("    {:<34} p({}) {:>5.1}%  p({}) {:>5.1}%  {:?}", r.label, y.answers[0], 100.0 * r.p_key, x.answers[0], 100.0 * r.p_prompt, r.text);
+        }
+        ask = json!({"recipient": vb.name, "prompt": x.prompt, "prompt_subject": x.subject, "prompt_answer": x.answers[0],
+            "near_subject": y.subject, "near_answer": y.answers[0], "rows": rows});
+    }
+    let v = json!({"t": "canon_embed", "kind": "picture", "text": name, "path": path.display().to_string(), "relation": rel, "auto": false,
+        "prompt": format!("CLIP {}", crate::vision::CLIP_REPO), "points": [{"model": "picture", "xyz": xyz.map(|x| (x * 1000.0).round() / 1000.0), "nearest": nn, "in_relation": Value::Null}],
+        "pairs": [], "ask": ask, "baseline": {"same": atlas.agree_same, "other": atlas.agree_other}});
+    cs.inputs.push(v.clone());
+    if cs.inputs.len() > 8 {
+        cs.inputs.remove(0);
+    }
+    emit(|| v);
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn canon_picture(_s: &mut Session, _c: &mut Ctx, _args: &str) -> Result<()> {
+    bail!("pictures need CLIP, which this build leaves out")
 }

@@ -1,7 +1,7 @@
 // model-exper in a Web Worker: loads the WebAssembly build and a model from Hugging
 // Face, then runs REPL lines for web/index.html through transport.js.
 //
-// Messages in:  {type: "load", model, assets}   {type: "cmd", id, line}
+// Messages in:  {type: "load", model, assets, hub}   {type: "cmd", id, line}
 //               {type: "state", id}   {type: "next", id, steps, k}   {type: "stop"}
 // Messages out: {t: "progress", label, loaded, total}   {t: "ready"}   {t: "fail", text}
 //               {t: "ev", id, ev}   {t: "done", id}   {t: "result", id, value}
@@ -41,10 +41,10 @@ async function bytes(url, label) {
   return out;
 }
 
-async function load({ model, assets }) {
+async function load({ model, assets, hub = "https://huggingface.co/" }) {
   postMessage({ t: "progress", label: "WebAssembly", loaded: 0, total: 0 });
   await init();
-  const hf = (f) => `https://huggingface.co/${model}/resolve/main/${f}`;
+  const hf = (f) => `${hub}${model}/resolve/main/${f}`;
   const config = new TextDecoder().decode(await bytes(hf("config.json"), "config.json"));
   const tokenizer = await bytes(hf("tokenizer.json"), "tokenizer.json");
   const weights = await bytes(hf("model.safetensors"), "model weights");
@@ -59,6 +59,11 @@ async function load({ model, assets }) {
   if (manifest.persona) {
     const json = await fetch(new URL("persona/persona.json", assets)).then((r) => r.text());
     pg.set_persona(json, await bytes(new URL("persona/persona.safetensors", assets).href, "persona space"));
+  }
+  if (manifest.canonical) {
+    const text = (f) => fetch(new URL(`canonical/${f}`, assets)).then((r) => r.text());
+    pg.set_canonical(await text("canonical.json"), await bytes(new URL("canonical/canonical.safetensors", assets).href, "canonical space"),
+      await text("atlas.json"), await bytes(new URL("canonical/atlas.safetensors", assets).href, "map of known subjects"));
   }
   postMessage({ t: "ready" });
 }

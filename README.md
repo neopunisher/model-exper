@@ -48,6 +48,7 @@ cargo run --release --features metal -- --serve        # then open http://127.0.
 - **Persona space map.** 2D, 3D (three PCs, drag to rotate) or 2D + time (slot order as depth). Each token is a clean re-read with steering off. The orange trail is the model's own steered residual stream as it writes. Points can be colored by origin, position, the Assistant Axis or any direction, and arrows show where each direction points.
 - **Next tokens.** The top candidates for the next few tokens on a greedy path, three ways: as running, with every steer off (the context recomputed without them), and before the latest edit. These are raw probabilities, before temperature, top-p and penalties. `:compare [STEPS] [K]` prints the same at the prompt. A steer added after the last token only changes predictions from the next token on, so step +1 can match.
 - **Another model's key.** Shown once `platos_canonical` has saved a canonical key space (see [One canonical key space](#one-canonical-key-space)) and the running model is in it. Pick a donor model, a relation and a subject: the panel runs this model on another subject's prompt with the donor's key for that subject carried in through the space, next to this model's own key for it and a random rotation of the donor's key. It shows each reply and the probability of both answers. `:canon swap DONOR RELATION/SUBJECT [| INTO]` does the same at the prompt, and the "canonical keys" demo plays a tour.
+- **Where an input sits.** A map of the canonical space: all 1174 known subjects (2D or 3D, the top three principal components). Type a word or phrase and each ticked model reads its key, which is carried into the space and plotted with the known subjects nearest it. The other models load on first use. With a relation ("auto" tries every one and keeps the best fit), the running model also answers that relation's prompt for another subject with each key swapped in. **Picture…** does the same for a JPEG, PNG or WebP through CLIP (see [Pictures](#pictures-through-clip)). `:canon embed`, `:canon picture` and `:canon map` do this at the prompt.
 - **Self-talk.** `:swap` swaps every user/assistant label so the model's replies become the user's, and `:selftalk [TURNS] [TOKENS] [exact]` repeats swap-and-answer (`src/selfchat.rs`). On Qwen3-0.6B the conversation falls into an echo within one to three turns.
 - **Model switching.** Pick from Qwen3 (0.6–8B), Qwen2.5 (0.5–7B), SmolLM2 (135M–1.7B), DeepSeek-R1-Distill-Qwen-1.5B (a reasoning model that always thinks), Llama 3.2 (1B, 3B; gated, needs `HF_TOKEN`), TinyLlama 1.1B and Mistral 7B (gated), or type any llama/mistral/qwen2/qwen3 repo. Uncached ones download after a confirmation that shows the approximate bf16 size; `:models` lists them. Each model keeps its own persona space and directions: `out/` for Qwen3-0.6B, `out/models/<repo>/` for others. The "build directions" demo makes them in seconds; `:persona build` takes minutes. The same works at the prompt with `:model REPO` and `:models`.
 - **Telemetry.** Every event (each command, each token with its live persona coordinates and axis projection, and the state after each command) is appended to `out/telemetry/<unix time>.jsonl`.
@@ -63,7 +64,7 @@ wasm/site.sh OUT                    # OUT/: index.html, wasm/, assets/, for any 
 
 - `wasm/` is the bindings crate: `Playground::new` takes the model's files as bytes, `exec` runs a REPL line, and a `:gen` runs one token per `resume` so the worker can stream tokens and take a Stop between them (`Ctx::set_gen_budget`, `repl::continue_gen`).
 - `web/wasm/worker.js` fetches `config.json`, `tokenizer.json` and `model.safetensors` from Hugging Face (kept in Cache Storage), then the model's directions and persona space from `assets/`. `web/wasm/transport.js` sets `window.MX_API`, which `web/index.html` uses instead of the `--serve` endpoints, and waits for a **Load the model** click before downloading anything.
-- `site.sh` takes the assets from `out/models/<repo>/`: build them natively first with `--model REPO --script data/demos/build_directions.repl -e ":persona build"`. The browser can't switch models, read files or build a persona space; everything else is the same commands.
+- `site.sh` takes the assets from `out/models/<repo>/`: build them natively first with `--model REPO --script data/demos/build_directions.repl -e ":persona build"`. If the model is in the canonical space, it also bundles the space and its map (about 6 MB) for the "Where an input sits" panel. Only the running model reads keys there, `:canon swap` is left out (it needs the other models' cached keys), and so are pictures (CLIP is another 600 MB). The browser can't switch models, read files or build a persona space; everything else is the same commands. With `SELF_HOST=1`, the model's files are copied from the local Hugging Face cache into the site, and the page fetches them from the site instead of huggingface.co.
 - Building it needs `rustup target add wasm32-unknown-unknown` and `wasm-bindgen-cli` 0.2.127. The library builds for wasm32 with `--no-default-features`, which drops the Hugging Face client (`hub`).
 
 ## The two kinds of edit
@@ -382,6 +383,62 @@ The fit alternates. Each model is rotated onto the current canonical points, wit
 
 In the playground, `:canon` loads the 256-dimensional space and `:canon swap` swaps one key live (the panel above). On Qwen3-0.6B, SmolLM2-360M's key for France in "The capital of Germany is" gives Paris 70% of the next-word probability, against 71% with Qwen's own key for France and 0.1% with the same key rotated at random. DeepSeek's key for gold gives Au 50%. Like the table, it only works for facts the recipient stores: Fiji's capital barely moves even with Qwen's own key.
 
+### Where an input sits
+
+`src/atlas.rs` places every fact in the space. A fact's point is the mean of the keys that the models have for it, each carried into the space. The map is the points' top three principal components (12%, 8% and 5% of their spread). The atlas is saved next to the space as `atlas.json` and `atlas.safetensors`.
+
+The models agree on known subjects. For a held-out fact, one model's point finds the same fact among another model's 1174 points 56–90% of the time (median 74%; chance 0.09%). SmolLM2-135M and SmolLM2-360M agree most; DeepSeek and SmolLM2-135M least. The median cosine between two models' points is 0.54 for the same held-out subject and 0.31 for two subjects of one relation.
+
+`:canon embed TEXT` reads a new text's key in each model. It puts the text where a subject goes in a relation's prompt ("A baby TEXT is called a") and reads the residual stream at the text's last token, at the model's block in the space. With `rel=auto`, the default, it tries all 16 prompts and keeps the one whose nearest known subject is closest, averaged over the models. The point is carried into the space and compared by cosine with the known subjects.
+
+- **Things the facts don't list land in sensible places.** "hedgehog" goes to baby animals in all four models. Its nearest subjects are hare, otter, kangaroo, koala, beaver and rabbit, depending on the model. "Lisbon" lands on Portugal (cosine 0.60 in SmolLM2-135M). With SmolLM2-135M's key for Lisbon swapped into "The official language of France is", the model says "Portuguese" (26% against 0% unswapped).
+- **The models agree about as much as they do on known subjects.** For hedgehog, the six pairwise cosines are 0.40–0.58, against the 0.54 median for a known subject. Known subjects typed in their own prompt reach 0.82–0.92 (France). For "Big Ben", Qwen and SmolLM2-360M agree at 0.93, while DeepSeek sits at 0.28–0.41 from the others.
+- **A word with no prompt around it is out of distribution.** "France" alone gives cosines of −0.23 to 0.15 between models, and neighbours that are noise (the Phillies, Beloved, "everything"). Every key in the space was read mid-sentence, after a space, at a subject position.
+- **A text with no fitting relation goes nowhere in particular.** "Mozart" picks company_country (founder, book author and the like fit no better), and its neighbours are Spotify, Bayer and Sony at cosine 0.3–0.4.
+
+### Pictures, through CLIP
+
+`:canon picture PATH` (and **Picture…** in the playground) places a picture. The models read only text, so a picture goes through CLIP ViT-B/32 (`openai/clip-vit-base-patch32`, read from the Hugging Face cache, `src/vision.rs`). `examples/canonical_pictures.rs` fits the map from CLIP into the space. No picture of any known subject is used to fit it: each known subject's name, as CLIP text ("a photo of giraffe."), is paired with that subject's point in the space. There are two routes:
+
+- **Linear.** Ridge regression from CLIP text to the space, plus a shift for CLIP's modality gap (the mean image embedding minus the mean text embedding). On held-out subjects' names it is good: the nearest known subject is the right one 84.6% of the time (top 5: 97.8%, among 1174; ridge penalty picked on the validation split). On pictures it is poor.
+- **Kernel** (the saved route). The picture's CLIP similarity to every known subject's name, through a softmax (sharpness τ 100), weights those subjects' points. A picture can therefore only land among the known subjects, or between them.
+
+The test pictures are 239 COCO 2014 test images whose captions name exactly one of 14 animals in the baby-animal facts. Is the nearest of the 40 baby-animal subjects the pictured animal (chance 2.5%)? Is it the nearest of all 1174 subjects, or in the top 5?
+
+| Route | Right animal | All, first | All, top 5 |
+|---|---|---|---|
+| CLIP alone, choosing among the names (the ceiling) | 90.0% | 56.1% | 77.8% |
+| linear map, with the gap shift | 32.2% | 5.0% | 14.6% |
+| linear map, no gap shift | 0% | 0% | 0% |
+| linear map, fitted without the animal subjects | 20.9% | 3.8% | 9.2% |
+| kernel, τ 50 | 59.0% | 19.7% | 23.4% |
+| **kernel, τ 100 (saved)** | **75.7%** | **51.9%** | **55.6%** |
+| kernel, τ 200 | 70.3% | 55.6% | 60.7% |
+| kernel, τ 400 | 63.2% | 56.1% | 58.6% |
+| kernel τ 100, fitted without the animal subjects | 24.3% | 2.5% | 2.5% |
+
+End to end, the picture's point is carried into a model as a key and swapped into "A baby dog is called a" ("cat" for pictures of dogs). Does the model name the pictured animal's young?
+
+| Model | No swap | Its own key for the name | The space's point for the name | Picture, linear | Picture, kernel |
+|---|---|---|---|---|---|
+| Qwen3-0.6B | 0% | 31.4% | 31.4% | 0% | 3.8% |
+| SmolLM2-360M | 0% | 87.0% | 99.2% | 0.8% | 30.1% |
+
+In the playground, a COCO giraffe picture lands on giraffe (cosine 1.00, then zebra and elephant at 0.75). Swapped into SmolLM2-360M's prompt, it makes the model say "calf" 58% of the time, against 0.0% unswapped.
+
+What this does and doesn't show:
+
+- **The space is not the bottleneck.** The space's own point for an animal works as well as, or better than, the model's own key. The loss is in getting from a picture to that point.
+- **Pictures don't land in new places.** The kernel blends the points of the subjects whose names look like the picture. A picture of something no fact names has nowhere of its own to go; without the animal subjects, the right animal drops to 24%.
+- **The linear map doesn't cross CLIP's modality gap.** It is fitted on text alone. Shifting by the gap helps, from 0% to 32%, but not enough.
+- **It needs paired data to do better.** Pictures of the known subjects, paired with their points, could fit a map directly from image to space. That would need on the order of ten images for each of the 1174 subjects, and it hasn't been tried.
+- **Native playground only.** CLIP ViT-B/32 is about 600 MB in f32, on top of the language model, so the browser build doesn't offer pictures.
+
+```bash
+python3 -I examples/pictures/prep_coco.py . out/pictures/coco   # needs nlphuji/mscoco_2014_5k_test_image_text_retrieval in the HF cache
+cargo run --release --features metal --example canonical_pictures
+```
+
 Not done yet: base models (the post's Qwen2.5-1.5B/7B/14B, Llama-3.2-3B, Llama-3.1-8B, Mistral-7B, Falcon3-7B and DeepSeek-7B are all llama/qwen2 and run on this decoder; Gemma, GLM and Granite don't), the MLP baseline, the whitened and Wasserstein variants, and the paraphrase check for dark memories. The runs check free memory before each model and as they go, and stop below `--min-free` (default 30%).
 
 ## Examples
@@ -396,13 +453,14 @@ cargo run --release --features metal --example handoff         # does a conversa
 cargo run --release --features metal --example platos_key      # Plato's Key: rotate one model's subject keys into another's
 cargo run --release --features accelerate --example platos_more # its follow-ups: top-k compression, ridge, chaining, dark memories
 cargo run --release --features accelerate --example platos_canonical # one canonical key space for every model, against direct
+cargo run --release --features metal --example canonical_pictures # pictures into that space through CLIP, measured on COCO
 ```
 
 From one run of `sad_direction` with 8 hand-written pairs: the plain reply is "A dog is a loyal companion who always follows its owner around…". With a 2× push at `resid.11` it becomes "A dog is a creature of shadows, often left behind by the world." In the mid-stream demo the push is switched off after 12 tokens, that text is deleted and the cache recomputed, and the model goes back to "A dog is a loyal and affectionate companion…".
 
 ## Tests
 
-`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace. `tests/thinking.rs` checks that the thinking cap forces the closing phrase at exactly `max` tokens, that the floor nudges instead of closing, and that a reply never ends inside an open think block; `tests/selfchat.rs` covers each chat template, DeepSeek's included. `tests/align.rs` checks answer judging, that Procrustes recovers a planted rotation and scale (square and non-square), that chained maps compose, that the top-k rotation recovers a map inside a subspace, that ridge recovers a linear map and its rescaling restores the spread, that continuation log-probabilities match one-token-at-a-time runs, and that a swapped key reaches the next blocks. `tests/canonical.rs` checks that the canonical space recovers planted rotations when each view misses different facts, that two views reduce to pairwise Procrustes, that a saved space loads back, and that the playground's swap trials leave the reply unchanged when the key put back is the model's own, and change it when the key is a different one. `tests/stops.rs` checks the repeat finder, that p(stop) follows the stop logit, that deleted stops are resampled and counted down, that running ahead predicts the next `:gen` and changes nothing, and that the loop guard marks, stops and rewinds.
+`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace. `tests/thinking.rs` checks that the thinking cap forces the closing phrase at exactly `max` tokens, that the floor nudges instead of closing, and that a reply never ends inside an open think block; `tests/selfchat.rs` covers each chat template, DeepSeek's included. `tests/align.rs` checks answer judging, that Procrustes recovers a planted rotation and scale (square and non-square), that chained maps compose, that the top-k rotation recovers a map inside a subspace, that ridge recovers a linear map and its rescaling restores the spread, that continuation log-probabilities match one-token-at-a-time runs, and that a swapped key reaches the next blocks. `tests/canonical.rs` checks that the canonical space recovers planted rotations when each view misses different facts, that two views reduce to pairwise Procrustes, that a saved space loads back, and that the playground's swap trials leave the reply unchanged when the key put back is the model's own, and change it when the key is a different one. `tests/atlas.rs` checks that the atlas places planted facts so each one is its own nearest and the models agree, that it loads back unchanged (it was once saved transposed), that a key read from the prefix alone equals the key at the subject token of the whole prompt, `:canon embed` through the REPL on a space loaded the way the browser loads it, the picture map's two routes and their save and load, and CLIP's resize, crop and normalisation. `tests/stops.rs` checks the repeat finder, that p(stop) follows the stop logit, that deleted stops are resampled and counted down, that running ahead predicts the next `:gen` and changes nothing, and that the loop guard marks, stops and rewinds.
 
 ## Limits
 

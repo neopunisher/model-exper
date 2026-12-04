@@ -6,12 +6,15 @@
 //           data-assets="assets/"></script>
 //
 // data-assets is the folder holding manifest.json, dirs/ and persona/ for that model,
-// and demos.json, the scripts the Demo menu offers.
+// and demos.json, the scripts the Demo menu offers. data-hub, if set, is where the
+// model's files are fetched from instead of Hugging Face (a site that hosts its own
+// copy: HUB/<repo>/resolve/main/<file>).
 (() => {
   const me = document.currentScript;
   const base = new URL(".", me.src);
   const model = me.dataset.model || "HuggingFaceTB/SmolLM2-135M-Instruct";
   const assets = new URL(me.dataset.assets || "assets/", document.baseURI);
+  const hub = new URL(me.dataset.hub || "https://huggingface.co/", document.baseURI).href;
   const worker = new Worker(new URL("worker.js", base), { type: "module" });
 
   let seq = 0;
@@ -70,9 +73,9 @@
   });
   // Nothing is fetched from Hugging Face until the visitor asks, unless the weights
   // are already in this browser's cache from a visit before.
-  const start = () => { veil.classList.add("loading"); worker.postMessage({ type: "load", model, assets: assets.href }); };
+  const start = () => { veil.classList.add("loading"); worker.postMessage({ type: "load", model, assets: assets.href, hub }); };
   veil.querySelector("button").addEventListener("click", start);
-  const weights = `https://huggingface.co/${model}/resolve/main/model.safetensors`;
+  const weights = `${hub}${model}/resolve/main/model.safetensors`;
   (self.caches ? caches.open("model-exper").then((c) => c.match(weights)) : Promise.resolve(null))
     .then((hit) => { if (hit) start(); }, () => {});
 

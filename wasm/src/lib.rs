@@ -75,6 +75,16 @@ impl Playground {
         self.c.set_persona(data).map_err(js_err)
     }
 
+    /// The canonical key space shared by several models (canonical.json's text and
+    /// canonical.safetensors), and its map of known subjects (atlas.json, atlas.safetensors),
+    /// for `:canon embed`. Only this model reads keys here.
+    pub fn set_canonical(&mut self, json: &str, safetensors: &[u8], atlas_json: &str, atlas: &[u8]) -> Result<(), JsError> {
+        let space = model_exper::canonical::Canonical::from_bytes(json, safetensors).map_err(js_err)?;
+        let atlas = model_exper::atlas::Atlas::from_bytes(atlas_json, atlas).map_err(js_err)?;
+        repl::set_canonical(&mut self.c, space, atlas);
+        Ok(())
+    }
+
     /// Run one REPL line. Returns true if it started a `:gen` that is not finished.
     pub fn exec(&mut self, line: &str, on_event: &js_sys::Function) -> bool {
         route(on_event);

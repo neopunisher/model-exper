@@ -14,11 +14,13 @@
 //! - [`tokens::Tok`] and [`repr`]: text <-> token ids <-> embeddings / hidden states.
 //! - [`thinking::ThinkBudget`]: how long a reasoning model thinks (floor, cap, effort).
 //! - [`align`] and [`canonical`]: Plato's Key, subject keys mapped between models, pairwise or
-//!   through one shared space.
+//!   through one shared space; [`atlas`] places every known subject in that space, and
+//!   `vision` (not in the WebAssembly build) maps pictures into it through CLIP.
 //! - [`stops`]: p(stop) at every step, tokens until the model stops, deleting its stop
 //!   token, and a loop guard that rewinds repeats and samples hotter.
 
 pub mod align;
+pub mod atlas;
 pub mod canonical;
 pub mod config;
 pub mod hooks;
@@ -37,6 +39,8 @@ pub mod steering;
 pub mod stops;
 pub mod thinking;
 pub mod tokens;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod vision;
 
 pub use config::Config;
 pub use hooks::{Capture, Hook, HookCtx, Phase, Site};

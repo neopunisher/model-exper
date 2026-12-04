@@ -22,3 +22,14 @@
 # Jordan's key weakens Riyadh in Saudi Arabia's prompt (59% to 23%) but does not
 # bring Amman out, and neither does Qwen's own key.
 :canon swap smol360 capital/Jordan
+# Where does something new sit? :canon embed reads a text's key in each model (in the
+# prompt of the relation it fits best), carries it into the space and lists the known
+# subjects nearest it. The other three models load on first use (about 3 GB in all).
+# A hedgehog is not among the known subjects; all four models put it with the small
+# mammals: otter, hare, rabbit, beaver.
+:canon embed models=all hedgehog
+# Lisbon is not either. It lands on Portugal in every model.
+:canon embed models=all Lisbon
+# A word alone, with no prompt around it, is not what the keys were fitted on: the
+# models disagree and the neighbours are noise.
+:canon embed rel=none models=all France

@@ -26,6 +26,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+candle-transformers = "0.11.1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 tokenizers = "0.23.2"
 
 # The WebAssembly build (wasm/): the tokenizer without its C regex engine, and the
