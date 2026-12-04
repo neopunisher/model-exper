@@ -13,10 +13,13 @@
 //! - [`steering`]: activation steering vectors, from contrastive prompts or your own.
 //! - [`tokens::Tok`] and [`repr`]: text <-> token ids <-> embeddings / hidden states.
 //! - [`thinking::ThinkBudget`]: how long a reasoning model thinks (floor, cap, effort).
+//! - [`align`] and [`canonical`]: Plato's Key, subject keys mapped between models, pairwise or
+//!   through one shared space.
 //! - [`stops`]: p(stop) at every step, tokens until the model stops, deleting its stop
 //!   token, and a loop guard that rewinds repeats and samples hotter.
 
 pub mod align;
+pub mod canonical;
 pub mod config;
 pub mod hooks;
 pub mod kv;

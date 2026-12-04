@@ -345,7 +345,41 @@ Why the self-swap is higher here than in the post is not settled. These prompts 
 - **Dark memories are common, and a rotated key brings out some of them.** Of the facts the donor recalls and the recipient misses (346 over six pairs, val and test subjects only), 71% are still in the recipient: it gets them right with three in-context examples of the relation (54%), or ranks the right answer first among up to 50 answers of the relation by log-probability (58%). The post: 56%, with a paraphrase check too. Swapping in the donor's rotated key recovers 29 of the 245 dark ones (12%; post 18%). Two controls set that in context. B's own key for the fact, moved to the same slot, recovers 16 (7%). The random rotation, shuffled pairs and B's mean key recover 1 between them. The rotated key also recovers 13 of the 101 misses that are not dark (13%), so these probes do not predict which misses come back.
 - **Judged by rank, the key carries much more.** A greedy reply must start with the answer, and a key swap cannot fix a reply that opens with " the city…", " a…" or " 1", which is how Qwen3-0.6B misses most facts (as a recipient it gets 3 of 101 dark memories back from the donor's rotated key). So the same swaps are also judged by whether the right answer ranks first among the relation's candidates (`align::continuation_logprobs`). By rank, the rotated key brings out 101 of the 245 dark memories (41%), against 165 (67%) for B's own key moved to the same slot and 7 (3%) for a random rotation. Among the 101 misses that are not dark, it puts the answer first in 14 (14%), against 7 for B's own key and 2 for random. Those are facts that B's own key, on its own prompt, does not rank first.
 
-Not done yet: base models (the post's Qwen2.5-1.5B/7B/14B, Llama-3.2-3B, Llama-3.1-8B, Mistral-7B, Falcon3-7B and DeepSeek-7B are all llama/qwen2 and run on this decoder; Gemma, GLM and Granite don't), the MLP baseline, the whitened and Wasserstein variants, and the paraphrase check for dark memories. The runs check free memory before each model and as they go, and stop below `--min-free` (default 30%).
+### One canonical key space
+
+Chains keep about 97% of the direct transfer, so the pairs seem to share one space. `src/canonical.rs` fits that space directly by generalized Procrustes, with one orthogonal map per model instead of one per ordered pair:
+
+```text
+x_i = s_i (z_i − μ_i)          each model's keys, centred and scaled
+c   ≈ R_i x_i + o_i            R_i: (dim, d_i), orthonormal rows; o_i: where its mean sits
+z_B = μ_B + R_Bᵀ (R_A x_A + o_A − o_B) / s_B
+```
+
+The fit alternates. Each model is rotated onto the current canonical points, with a gain that matches their spread (the pairwise rule that worked best). Then each fact's canonical point is set to the mean over the models that recall it. It stops when a round improves the residual by less than a millionth. A fact counts for every model that recalls it, so each map is fitted on all its shared facts: 260–509 training facts per model here, against 206–404 per pair. The offset o_i is needed because each model is centred on its own recalled facts, and those means differ.
+
+`examples/platos_canonical.rs` fits the space for Qwen3-0.6B, SmolLM2-360M, SmolLM2-135M and DeepSeek-R1-Distill-1.5B, at one block per model: the median of the blocks `platos_key` chose for it, here 7/28, 13/32, 11/30 and 9/28. It saves the space to `out/platos/canonical/<dim>/` (`canonical.json` plus `canonical.safetensors`, loaded with `Canonical::load`, and `Canonical::map(a, b)` gives an `align::Map`). Then it runs every ordered pair's test swaps through A → canonical → B. "Direct" is the pairwise rotation refitted at the same blocks; "own blocks" is the `platos_key` result at the pair's own validated blocks (no entry where `platos_key` did not run that pair). Ridge comes from `platos_more` at the pair's own blocks.
+
+| A > B | swaps | self-swap | direct, own blocks | direct | ridge | canonical 64 | 128 | 256 | 512 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SmolLM2-360M > Qwen3-0.6B | 105 | 86% | 46% | 52% | 50% | 44% | 52% | 51% | 54% |
+| SmolLM2-135M > Qwen3-0.6B | 84 | 90% | 54% | 46% | 52% | 48% | 48% | 49% | 46% |
+| DeepSeek-R1-Distill-1.5B > Qwen3-0.6B | 65 | 89% | 43% | 49% | – | 46% | 51% | 49% | 43% |
+| Qwen3-0.6B > SmolLM2-360M | 105 | 92% | 53% | 52% | 49% | 47% | 55% | 54% | 54% |
+| SmolLM2-135M > SmolLM2-360M | 103 | 87% | 48% | 56% | 49% | 38% | 54% | 54% | 52% |
+| DeepSeek-R1-Distill-1.5B > SmolLM2-360M | 66 | 97% | 42% | 47% | – | 41% | 42% | 50% | 47% |
+| Qwen3-0.6B > SmolLM2-135M | 84 | 86% | 58% | 48% | 56% | 45% | 48% | 52% | 52% |
+| SmolLM2-360M > SmolLM2-135M | 103 | 83% | 50% | 48% | 50% | 43% | 51% | 52% | 50% |
+| DeepSeek-R1-Distill-1.5B > SmolLM2-135M | 59 | 86% | – | 41% | – | 39% | 41% | 44% | 44% |
+| Qwen3-0.6B > DeepSeek-R1-Distill-1.5B | 65 | 86% | 37% | 37% | – | 35% | 43% | 35% | 38% |
+| SmolLM2-360M > DeepSeek-R1-Distill-1.5B | 66 | 83% | 45% | 44% | – | 35% | 50% | 53% | 52% |
+| SmolLM2-135M > DeepSeek-R1-Distill-1.5B | 59 | 85% | – | 24% | – | 27% | 24% | 22% | 34% |
+
+- **One space does as well as twelve rotations.** At 256 dimensions, pooled over the 964 test swaps, the canonical route moves the answer 48.5% of the time against 46.7% for the direct rotations at the same blocks. It is a median 104% of direct per pair (93–121%), ahead on 7 pairs, level on 1 and behind on 4. Each pair is ± about 5–6 points, so no single row differs significantly. 128 and 512 dimensions do the same (47.9% and 48.4% pooled); 64 is too few (41.3%).
+- **Four maps replace twelve.** Adding a fifth model needs one more fit against the space, not eight new rotations.
+- **The DeepSeek pairs are still lowest.** DeepSeek recalls the fewest facts (260 in training), and SmolLM2-135M > DeepSeek is 22–34% every way. That pair was not in `platos_key`'s grid, and both blocks are at their fixed values here.
+- **The fit is not exact.** The residual is 0.09–0.10 at every dimension: about a tenth of each model's key variance is not shared with the others.
+
+Not done yet: using the canonical space in the playground (a key read from one model and written into another, live), base models (the post's Qwen2.5-1.5B/7B/14B, Llama-3.2-3B, Llama-3.1-8B, Mistral-7B, Falcon3-7B and DeepSeek-7B are all llama/qwen2 and run on this decoder; Gemma, GLM and Granite don't), the MLP baseline, the whitened and Wasserstein variants, and the paraphrase check for dark memories. The runs check free memory before each model and as they go, and stop below `--min-free` (default 30%).
 
 ## Examples
 
@@ -358,13 +392,14 @@ cargo run --release --features metal --example devolve         # how fast delete
 cargo run --release --features metal --example handoff         # does a conversation carried to another model change how it ends?
 cargo run --release --features metal --example platos_key      # Plato's Key: rotate one model's subject keys into another's
 cargo run --release --features accelerate --example platos_more # its follow-ups: top-k compression, ridge, chaining, dark memories
+cargo run --release --features accelerate --example platos_canonical # one canonical key space for every model, against direct
 ```
 
 From one run of `sad_direction` with 8 hand-written pairs: the plain reply is "A dog is a loyal companion who always follows its owner around…". With a 2× push at `resid.11` it becomes "A dog is a creature of shadows, often left behind by the world." In the mid-stream demo the push is switched off after 12 tokens, that text is deleted and the cache recomputed, and the model goes back to "A dog is a loyal and affectionate companion…".
 
 ## Tests
 
-`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace. `tests/thinking.rs` checks that the thinking cap forces the closing phrase at exactly `max` tokens, that the floor nudges instead of closing, and that a reply never ends inside an open think block; `tests/selfchat.rs` covers each chat template, DeepSeek's included. `tests/align.rs` checks answer judging, that Procrustes recovers a planted rotation and scale (square and non-square), that chained maps compose, that the top-k rotation recovers a map inside a subspace, that ridge recovers a linear map and its rescaling restores the spread, that continuation log-probabilities match one-token-at-a-time runs, and that a swapped key reaches the next blocks. `tests/stops.rs` checks the repeat finder, that p(stop) follows the stop logit, that deleted stops are resampled and counted down, that running ahead predicts the next `:gen` and changes nothing, and that the loop guard marks, stops and rewinds.
+`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace. `tests/thinking.rs` checks that the thinking cap forces the closing phrase at exactly `max` tokens, that the floor nudges instead of closing, and that a reply never ends inside an open think block; `tests/selfchat.rs` covers each chat template, DeepSeek's included. `tests/align.rs` checks answer judging, that Procrustes recovers a planted rotation and scale (square and non-square), that chained maps compose, that the top-k rotation recovers a map inside a subspace, that ridge recovers a linear map and its rescaling restores the spread, that continuation log-probabilities match one-token-at-a-time runs, and that a swapped key reaches the next blocks. `tests/canonical.rs` checks that the canonical space recovers planted rotations when each view misses different facts, that two views reduce to pairwise Procrustes, and that a saved space loads back. `tests/stops.rs` checks the repeat finder, that p(stop) follows the stop logit, that deleted stops are resampled and counted down, that running ahead predicts the next `:gen` and changes nothing, and that the loop guard marks, stops and rewinds.
 
 ## Limits
 
