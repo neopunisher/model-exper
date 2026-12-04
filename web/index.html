@@ -126,6 +126,18 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
 #next .path .t.diff { outline: 2px solid var(--series-2); }
 #next .path .t sub { color: var(--text-muted); font-size: 10px; margin-left: 2px; }
 #next .note { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+#canon-out .head { font-size: 12.5px; color: var(--text-secondary); margin: 8px 0 6px; }
+#canon-out .head b, #canon-out code { font-family: var(--mono); color: var(--text-primary); }
+#canon-out .grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; font-size: 12.5px; align-items: center; }
+#canon-out .grid > .th { font-weight: 600; color: var(--text-muted); font-size: 11.5px; padding-bottom: 4px; }
+#canon-out .grid > .who { color: var(--text-secondary); border-top: 1px solid var(--grid); padding-top: 5px; }
+#canon-out .grid > .p { border-top: 1px solid var(--grid); padding-top: 5px; }
+#canon-out .grid > .hit { color: var(--text-primary); font-weight: 600; }
+#canon-out .grid > .txt { grid-column: 1 / -1; font-family: var(--mono); font-size: 12px; color: var(--text-secondary); white-space: pre-wrap; word-break: break-word; padding: 1px 0 5px; }
+#canon-out .pbar { display: flex; align-items: center; gap: 6px; }
+#canon-out .pbar i { display: block; height: 8px; border-radius: 0 4px 4px 0; min-width: 1px; max-width: 75%; }
+#canon-out .pbar b { font: 11px var(--mono); color: var(--text-secondary); font-weight: 400; }
+#canon-ctl select { max-width: 190px; }
 #map.dragging { cursor: grabbing; }
 </style>
 </head>
@@ -213,6 +225,11 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
         <button id="nx-go">refresh</button>
       </div>
       <div id="next"><span class="empty">nothing in the context yet</span></div>
+    </section>
+    <section class="card" id="canon-card" hidden>
+      <h2>Another model's key <span class="hint">Plato's Key: one model's subject key, carried through a canonical space shared by several models, put into this one</span></h2>
+      <div class="row small" id="canon-ctl"></div>
+      <div id="canon-out"></div>
     </section>
     <section class="card">
       <h2>Feelings and traits in the latest reply <span class="hint" id="meter-hint"></span></h2>
@@ -346,7 +363,7 @@ function applyState(next, isGen) {
   diff(prev, next.slots, isGen);
   st = next;
   $("model").textContent = `${next.model} · ${next.slots.length} slots · next pos ${next.next_pos} · KV ${next.kv_mb.toFixed(1)} MB · temp ${+next.sampler.temp.toFixed(2)}`;
-  renderStrip(); renderSide(); renderControls(); drawMeters(); schedule();
+  renderStrip(); renderSide(); renderControls(); renderCanon(); drawMeters(); schedule();
 }
 
 // LCS over token ids between the old and new context, after trimming the common
@@ -978,6 +995,74 @@ $("cmd").onkeydown = (e) => {
   if (e.key === "ArrowUp" && histPos > 0) { $("cmd").value = history[--histPos]; e.preventDefault(); }
   if (e.key === "ArrowDown") { histPos = Math.min(history.length, histPos + 1); $("cmd").value = history[histPos] || ""; e.preventDefault(); }
 };
+// ---------- another model's key, through the canonical space (:canon) ----------
+let canonKey = "";
+function canonOptions(sel, items, keep) {
+  const prev = keep ?? sel.value;
+  sel.innerHTML = items.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
+  if (items.some(([v]) => v === prev)) sel.value = prev;
+}
+function canonSubjects() {
+  const c = st.canon, rel = $("canon-rel").value;
+  const subs = (c.relations.find((r) => r.name === rel) || { subjects: [] }).subjects;
+  canonOptions($("canon-subj"), subs.map((x) => [x, x]));
+  canonInto();
+}
+function canonInto() {
+  const c = st.canon, rel = $("canon-rel").value, key = $("canon-subj").value;
+  const subs = (c.relations.find((r) => r.name === rel) || { subjects: [] }).subjects.filter((x) => x !== key);
+  canonOptions($("canon-into"), [["", "the next subject"], ...subs.map((x) => [x, x])]);
+}
+function renderCanon() {
+  const c = st.canon, card = $("canon-card"), ctl = $("canon-ctl"), out = $("canon-out");
+  card.hidden = !c;
+  if (!c) return;
+  if (!c.loaded) {
+    if (canonKey !== "unloaded") { canonKey = "unloaded"; ctl.innerHTML = `<button data-canon=":canon">Load the canonical space</button> <span>${esc("out/platos/canonical/256")}</span>`; out.innerHTML = ""; }
+    return;
+  }
+  if (!c.current) {
+    const key = "outside|" + st.model;
+    if (canonKey !== key) {
+      canonKey = key;
+      ctl.innerHTML = `<span>${esc(st.model)} is not in this space. Switch to one of its models:</span> ` +
+        c.views.map((v) => `<button data-canon=":model ${esc(v.repo)}" title="${esc(v.repo)}">${esc(v.name)}</button>`).join(" ");
+      out.innerHTML = "";
+    }
+    return;
+  }
+  const key = `${st.model}|${c.dim}|${c.dir}`;
+  if (canonKey !== key) {
+    canonKey = key;
+    ctl.innerHTML = `key from <select id="canon-donor" title="the donor model; its keys come from out/platos"></select>
+      for <select id="canon-rel"></select> <select id="canon-subj"></select>
+      into <select id="canon-into" title="whose prompt the key goes into"></select>
+      <button id="canon-go" class="primary">Swap the key in</button>`;
+    canonOptions($("canon-donor"), c.views.filter((v) => v.name !== c.current).map((v) => [v.name, `${v.name} · ${v.repo.split("/").pop()}`]));
+    canonOptions($("canon-rel"), c.relations.map((r) => [r.name, r.name.replace(/_/g, " ")]), c.last?.relation ?? "capital");
+    canonSubjects();
+    if (c.last) { $("canon-subj").value = c.last.key_subject; canonInto(); }
+    $("canon-rel").onchange = canonSubjects;
+    $("canon-subj").onchange = canonInto;
+  }
+  const L = c.last;
+  if (!L) { out.innerHTML = `<div class="small" style="margin-top:6px">Runs this model on another subject's prompt with the donor's key for the chosen subject swapped in at ${esc(`resid.${c.views.find((v) => v.name === c.current).block}`)} (the last subject token), and compares it with no swap, this model's own key and a random rotation. The context is not touched.</div>`; return; }
+  const bar = (p, color) => `<div class="pbar"><i style="width:${Math.max(0.5, 75 * p).toFixed(1)}%;background:${color}"></i><b>${(100 * p).toFixed(1)}%</b></div>`;
+  out.innerHTML = `<div class="head"><b>${esc(L.donor)}</b>'s key for <b>${esc(L.key_subject)}</b> (resid.${L.donor_block}) → ${L.dim}-dim space → <b>${esc(L.recipient)}</b> (resid.${L.recipient_block}), in <code>${esc(L.prompt)}</code>${L.donor_recalls ? "" : ` <span class="small">(${esc(L.donor)} gets this fact wrong itself)</span>`}</div>
+    <div class="grid"><span class="th"></span><span class="th">p(${esc(L.key_answer)})</span><span class="th">p(${esc(L.prompt_answer)})</span>
+    ${L.rows.map((r) => `<span class="who${r.says_key ? " hit" : ""}">${r.says_key ? "✓ " : r.says_prompt ? "= " : ""}${esc(r.label)}</span>
+      <span class="p">${bar(r.p_key, "var(--series-1)")}</span><span class="p">${bar(r.p_prompt, "var(--series-2)")}</span>
+      <span class="txt">${esc(L.prompt)}<b style="color:var(--text-primary);font-weight:600">${esc(r.text)}</b></span>`).join("")}</div>
+    <div class="small" style="margin-top:4px">✓ starts with ${esc(L.key_answer)} · = starts with ${esc(L.prompt_answer)} · probabilities of each answer as the next words · bold: what the model writes</div>`;
+}
+$("canon-card").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b || busy) return;
+  if (b.dataset.canon) return run(b.dataset.canon);
+  if (b.id === "canon-go") {
+    const into = $("canon-into").value;
+    run(`:canon swap ${$("canon-donor").value} ${$("canon-rel").value}/${$("canon-subj").value}${into ? ` | ${into}` : ""}`);
+  }
+});
 document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => !busy && run(b.dataset.cmd)));
 addEventListener("resize", schedule);
 

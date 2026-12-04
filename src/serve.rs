@@ -43,6 +43,7 @@ const DEMOS: &[&str] = &[
     "data/demos/live_rules.repl",
     "data/demos/feelings.repl",
     "data/demos/censorship.repl",
+    "data/demos/canonical_keys.repl",
     "data/persona/demo.repl",
     "data/demos/build_directions.repl",
 ];

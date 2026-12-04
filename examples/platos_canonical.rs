@@ -99,11 +99,14 @@ fn main() -> Result<()> {
                 && c.views.len() == names.len()
                 && c.views.iter().zip(names.iter().zip(&blocks)).all(|(v, (n, &b))| v.name == *n && v.block == b)
         });
-        let fresh = saved.is_none();
-        let c = match saved {
+        let mut c = match saved {
             Some(c) => c,
             None => canonical::fit(&names, &blocks, &keys, &has, dim, 500)?,
         };
+        // The repo ids let the playground find the view for the model it runs.
+        for v in &mut c.views {
+            v.repo = repo(&v.name);
+        }
         println!(
             "canonical dim {dim}: residual {:.3} after {} rounds ({:.1}s); facts per model {:?}",
             c.residual,
@@ -111,9 +114,7 @@ fn main() -> Result<()> {
             t0.elapsed().as_secs_f32(),
             c.views.iter().map(|v| v.facts).collect::<Vec<_>>()
         );
-        if fresh {
-            c.save(&dir)?;
-        }
+        c.save(&dir)?;
         spaces.push(c);
     }
 

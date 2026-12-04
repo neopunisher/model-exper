@@ -27,6 +27,8 @@ use anyhow::{Context, Result, bail, ensure};
 use candle_core::{D, DType, Device, Tensor};
 use serde_json::{Value, json};
 
+use crate::align::Fact;
+use crate::canonical::{self, Canonical};
 use crate::persona::{self, PersonaData, PersonaSpace};
 use crate::{
     Flow, Loop, LoopGuard, Mode, Model, OnLoop, Origin, Reposition, Session, Site, Snapshot, SlotSpec, Steer,
@@ -141,6 +143,12 @@ persona space (after Lu et al. 2026, "The Assistant Axis"; blocks counted from 0
   :persona clamp ROLE|pcN=V.. [ALPHA] [k=K]  pin every token's PC coordinates there
   :persona cap [PCT] [A..B]          activation capping: floor the axis projection at the PCT-th
                                      percentile of role rollouts (default 25, upper-middle blocks)
+canonical key space (Plato's Key: one shared space for several models' subject keys)
+  :canon [load DIM|DIR]   load it (default out/platos/canonical/256, made by examples/platos_canonical.rs)
+  :canon facts [RELATION] the relations, or one relation's subjects
+  :canon swap DONOR REL/SUBJECT [| SUBJECT]   run this model on another subject's prompt with DONOR's key
+                          for SUBJECT, carried through the space: does it answer SUBJECT? Compared with no
+                          swap, this model's own key, and the donor key rotated at random. The context is untouched.
 automation (run during :gen, right after a token is made)
   :every N CMD            e.g.  :every 32 :evict 4 256
   :when TEXT CMD          e.g.  :when "sorry" :del /sorry/
@@ -198,6 +206,7 @@ pub struct Ctx {
     /// reads as open in the context; this says it is really finished.
     reply_ended: bool,
     gen_budget: Option<usize>,
+    canon: Option<CanonState>,
 }
 
 /// Where a chunked `:gen` stands.
@@ -233,6 +242,7 @@ impl Ctx {
             gen_state: None,
             reply_ended: false,
             gen_budget: None,
+            canon: None,
         }
     }
 
@@ -592,6 +602,7 @@ pub fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
             outln!("{} scenes · |direction| at {mid}: {}", rows.len(), summary.join("  "));
         }
         "persona" => persona_cmd(s, c, rest)?,
+        "canon" => canon_cmd(s, c, rest)?,
         #[cfg(not(feature = "hub"))]
         "model" => bail!("this build can't switch models"),
         #[cfg(feature = "hub")]
@@ -1611,6 +1622,9 @@ pub fn handoff(s: &mut Session, c: &mut Ctx, repo: &str, revision: &str) -> Resu
     c.edit_base = None;
     c.dirs.clear();
     c.persona = None;
+    if let Some(cs) = &mut c.canon {
+        cs.last = None;
+    }
     let m = s.model();
     outln!(
         "handed {} messages ({} tokens, {}) from {from} to {repo}: {} · {} blocks · {:?}",
@@ -1641,6 +1655,9 @@ pub fn switch_model(s: &mut Session, c: &mut Ctx, repo: &str, revision: &str) ->
     c.undo.clear();
     c.dirs.clear();
     c.persona = None;
+    if let Some(cs) = &mut c.canon {
+        cs.last = None;
+    }
     let m = s.model();
     outln!("now running {repo}: {} · {} blocks · hidden {} · {:?}", m.cfg.model_type, m.n_layers(), m.hidden_size(), m.dtype());
     load_assets(s, c)
@@ -1814,6 +1831,7 @@ pub fn state(s: &Session, c: &Ctx) -> Result<Value> {
         "models": cached_models(),
         "catalog": model_catalog(),
         "persona": persona_map(c)?,
+        "canon": canon_state(c),
         "steers": steer_lines(s),
         "rules": c.rules.iter().map(|r| r.cmd.clone()).collect::<Vec<_>>(),
         "snaps": snaps,
@@ -1829,4 +1847,223 @@ pub fn state(s: &Session, c: &Ctx) -> Result<Value> {
         "sampler": {"temp": s.sampler.temperature, "top_p": s.sampler.top_p, "top_k": s.sampler.top_k},
         "model": c.model_name,
     }))
+}
+
+
+// ---------- the canonical key space (Plato's Key) ----------
+
+const CANON_DIR: &str = "out/platos/canonical/256";
+const FACTS_DIR: &str = "data/facts";
+
+/// A canonical key space and what `:canon` needs alongside it.
+struct CanonState {
+    dir: PathBuf,
+    space: Canonical,
+    facts: Vec<Fact>,
+    /// Donor name -> its key for every fact at its block, and whether it recalls each
+    /// fact (from out/platos/<repo>/, written by examples/platos_key.rs).
+    donors: HashMap<String, (Vec<Vec<f32>>, Vec<bool>)>,
+    last: Option<Value>,
+}
+
+fn canon_load(dir: &Path) -> Result<CanonState> {
+    let space = Canonical::load(dir)
+        .with_context(|| format!("no canonical space in {} (examples/platos_canonical.rs makes one)", dir.display()))?;
+    let facts = crate::align::read_facts(FACTS_DIR)?;
+    Ok(CanonState { dir: dir.to_path_buf(), space, facts, donors: HashMap::new(), last: None })
+}
+
+/// A fact by "relation/subject" or a bare subject (case ignored), preferring
+/// `relation` when the subject appears under several.
+fn canon_fact(facts: &[Fact], spec: &str, relation: Option<&str>) -> Result<usize> {
+    let (rel, subj) = match spec.split_once('/') {
+        Some((r, x)) if facts.iter().any(|f| f.relation == r.trim()) => (Some(r.trim()), x.trim()),
+        _ => (None, spec.trim()),
+    };
+    let hits: Vec<usize> = (0..facts.len())
+        .filter(|&i| facts[i].subject.eq_ignore_ascii_case(subj) && rel.is_none_or(|r| facts[i].relation == r))
+        .collect();
+    let pick = hits.iter().copied().find(|&i| relation.is_some_and(|r| facts[i].relation == r)).or(hits.first().copied());
+    pick.with_context(|| format!("no fact {spec:?} in {FACTS_DIR} (:canon facts lists them)"))
+}
+
+fn canon_donor<'a>(cs: &'a mut CanonState, name: &str) -> Result<&'a (Vec<Vec<f32>>, Vec<bool>)> {
+    if !cs.donors.contains_key(name) {
+        let v = cs.space.view(name).with_context(|| format!("{name} is not in the canonical space"))?;
+        ensure!(!v.repo.is_empty(), "the canonical space does not record {name}'s repo; rerun examples/platos_canonical.rs");
+        let dir = PathBuf::from("out/platos").join(v.repo.replace('/', "__"));
+        let meta: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("recall.json")).with_context(|| format!("no cached keys for {name} in {}", dir.display()))?,
+        )?;
+        let rows = meta["facts"].as_array().context("recall.json: facts")?;
+        ensure!(
+            rows.len() == cs.facts.len() && rows.iter().zip(&cs.facts).all(|(r, f)| r["subject"] == f.subject.as_str() && r["relation"] == f.relation.as_str()),
+            "{name}'s cached keys are for other facts; rerun examples/platos_key.rs"
+        );
+        let ok = rows.iter().map(|r| r["ok"] == true).collect();
+        let t = candle_core::safetensors::load(dir.join("keys.safetensors"), &Device::Cpu)?;
+        let keys = t.get(&format!("resid.{}", v.block)).with_context(|| format!("no block {} in {name}'s keys", v.block))?.to_vec2::<f32>()?;
+        cs.donors.insert(name.to_string(), (keys, ok));
+    }
+    Ok(&cs.donors[name])
+}
+
+fn canon_cmd(s: &mut Session, c: &mut Ctx, rest: &str) -> Result<()> {
+    let (sub, args) = word(rest);
+    if sub == "load" {
+        let a = args.trim();
+        let dir = if a.is_empty() {
+            PathBuf::from(CANON_DIR)
+        } else if a.chars().all(|ch| ch.is_ascii_digit()) {
+            PathBuf::from("out/platos/canonical").join(a)
+        } else {
+            PathBuf::from(a)
+        };
+        c.canon = Some(canon_load(&dir)?);
+    } else if c.canon.is_none() {
+        c.canon = Some(canon_load(Path::new(CANON_DIR))?);
+    }
+    let model_name = c.model_name.clone();
+    let cs = c.canon.as_mut().unwrap();
+    match sub {
+        "" | "load" | "status" => {
+            let views: Vec<String> = cs.space.views.iter().map(|v| format!("{} (resid.{}, {} facts)", v.name, v.block, v.facts)).collect();
+            outln!("canonical space {} · {} dims · residual {:.3} · {}", cs.dir.display(), cs.space.dim, cs.space.residual, views.join(", "));
+            match cs.space.view_for_repo(&model_name) {
+                Some(v) => outln!("this model is {} in it, at resid.{}; donors: {}", v.name, v.block,
+                    cs.space.views.iter().filter(|w| w.name != v.name).map(|w| w.name.as_str()).collect::<Vec<_>>().join(", ")),
+                None => outln!("{model_name} is not in it: switch to one of its models, or add this one with examples/platos_canonical.rs"),
+            }
+        }
+        "facts" => {
+            let rel = args.trim();
+            if rel.is_empty() {
+                let mut rels: Vec<(&str, usize)> = Vec::new();
+                for f in &cs.facts {
+                    match rels.last_mut() {
+                        Some((r, n)) if *r == f.relation => *n += 1,
+                        _ => rels.push((&f.relation, 1)),
+                    }
+                }
+                outln!("{}", rels.iter().map(|(r, n)| format!("{r} ({n})")).collect::<Vec<_>>().join("  "));
+            } else {
+                let subs: Vec<String> = cs.facts.iter().filter(|f| f.relation == rel).map(|f| format!("{} → {}", f.subject, f.answers[0])).collect();
+                ensure!(!subs.is_empty(), "no relation {rel:?}");
+                outln!("{}", subs.join(" · "));
+            }
+        }
+        "swap" => {
+            let (donor, spec) = word(args);
+            let (yspec, xspec) = match spec.split_once('|') {
+                Some((a, b)) => (a.trim(), Some(b.trim())),
+                None => (spec.trim(), None),
+            };
+            ensure!(!donor.is_empty() && !yspec.is_empty(), ":canon swap DONOR RELATION/SUBJECT [| SUBJECT]");
+            let names = cs.space.views.iter().map(|v| v.name.as_str()).collect::<Vec<_>>().join(", ");
+            let vb = cs.space.view_for_repo(&model_name).with_context(|| format!("{model_name} is not in the canonical space ({names})"))?.clone();
+            let va = cs.space.view(donor).with_context(|| format!("no donor {donor:?}: one of {names}"))?.clone();
+            ensure!(va.name != vb.name, "{donor} is the model running; pick another donor ({names})");
+            let y = canon_fact(&cs.facts, yspec, None)?;
+            let rel = cs.facts[y].relation.clone();
+            let x = match xspec {
+                Some(sp) => canon_fact(&cs.facts, sp, Some(&rel))?,
+                None => {
+                    let same: Vec<usize> = (0..cs.facts.len()).filter(|&i| cs.facts[i].relation == rel).collect();
+                    let k = same.iter().position(|&i| i == y).unwrap_or(0);
+                    (1..same.len())
+                        .map(|j| same[(k + j) % same.len()])
+                        .find(|&i| cs.facts[i].differs(&cs.facts[y]) && crate::align::encode(&c.tok, &cs.facts[i]).ok().flatten().is_some())
+                        .context("no other subject of this relation to put the key into")?
+                }
+            };
+            ensure!(x != y, "the prompt's subject is the key's own; pick another");
+            let (dk, recalls) = {
+                let (keys, ok) = canon_donor(cs, donor)?;
+                (keys[y].clone(), ok[y])
+            };
+            ensure!(dk.iter().any(|&v| v != 0.0), "{donor} has no key for {} (no clean subject boundary in its tokenizer)", cs.facts[y].subject);
+            let mapped = cs.space.map(&va.name, &vb.name)?.apply(&dk);
+            // Control: the donor's point rotated at random inside the space.
+            let q = crate::align::haar(cs.space.dim, cs.space.dim, 17 + y as u64);
+            let random = vb.from_canonical(&(&va.offset + q * (va.to_canonical(&dk) - &va.offset)));
+            let model = s.model().clone();
+            let fy = cs.facts[y].clone();
+            let fx = cs.facts[x].clone();
+            let ey = crate::align::encode(&c.tok, &fy)?.with_context(|| format!("no clean subject boundary in {:?} for this tokenizer", fy.prompt))?;
+            let mut cap = crate::align::KeyCapture::new(ey.at, model.n_layers());
+            crate::align::greedy(&model, &ey.ids, &mut [&mut cap as &mut dyn crate::Hook], 1, &s.eos, |_| false)?;
+            let own = cap.keys[vb.block].take().context("no key captured")?.to_vec1::<f32>()?;
+            let rows = canonical::trials(
+                &model,
+                &c.tok,
+                &s.eos,
+                &fx,
+                &fy,
+                vb.block,
+                vec![
+                    ("no swap".into(), None),
+                    (format!("{}'s key, via the space", va.name), Some(mapped)),
+                    (format!("{}'s own key", vb.name), Some(own)),
+                    ("random rotation (control)".into(), Some(random)),
+                ],
+                10,
+            )?;
+            let (ya, xa) = (&fy.answers[0], &fx.answers[0]);
+            outln!(
+                "{}'s key for {}/{} (resid.{}) → {} dims → {} (resid.{}); {} recalls it on its own: {}",
+                va.name, rel, fy.subject, va.block, cs.space.dim, vb.name, vb.block, va.name, if recalls { "yes" } else { "no" }
+            );
+            outln!("prompt {:?} · the key's answer {ya}, the prompt's {xa}", fx.prompt);
+            for r in &rows {
+                let mark = if r.says_key { "✓" } else if r.says_prompt { "=" } else { " " };
+                outln!(
+                    "  {mark} {:<28} p({ya}) {:>6.1}%  p({xa}) {:>6.1}%  {:?}",
+                    r.label, 100.0 * r.p_key, 100.0 * r.p_prompt, r.text
+                );
+            }
+            outln!("{}", c.dim(&format!("✓ starts with {ya}   = starts with {xa}")));
+            let cs = c.canon.as_mut().unwrap();
+            let v = json!({
+                "t": "canon", "donor": va.name, "recipient": vb.name, "dim": cs.space.dim,
+                "donor_block": va.block, "recipient_block": vb.block, "relation": rel,
+                "key_subject": fy.subject, "key_answer": ya, "prompt_subject": fx.subject, "prompt": fx.prompt,
+                "prompt_answer": xa, "donor_recalls": recalls, "rows": rows,
+            });
+            cs.last = Some(v.clone());
+            emit(|| v);
+        }
+        other => bail!(":canon {other}? :canon [load DIM|DIR] | facts [RELATION] | swap DONOR REL/SUBJECT [| SUBJECT]"),
+    }
+    Ok(())
+}
+
+fn canon_state(c: &Ctx) -> Value {
+    let Some(cs) = &c.canon else {
+        return if Path::new(CANON_DIR).join("canonical.json").exists() { json!({"loaded": false}) } else { Value::Null };
+    };
+    let mut relations: Vec<Value> = Vec::new();
+    let mut cur: Option<(&str, Vec<&str>)> = None;
+    for f in &cs.facts {
+        match &mut cur {
+            Some((r, subs)) if *r == f.relation => subs.push(&f.subject),
+            _ => {
+                if let Some((r, subs)) = cur.take() {
+                    relations.push(json!({"name": r, "subjects": subs}));
+                }
+                cur = Some((&f.relation, vec![&f.subject]));
+            }
+        }
+    }
+    if let Some((r, subs)) = cur {
+        relations.push(json!({"name": r, "subjects": subs}));
+    }
+    json!({
+        "loaded": true,
+        "dir": cs.dir.display().to_string(),
+        "dim": cs.space.dim,
+        "views": cs.space.views.iter().map(|v| json!({"name": v.name, "repo": v.repo, "block": v.block, "hidden": v.mu.len()})).collect::<Vec<_>>(),
+        "current": cs.space.view_for_repo(&c.model_name).map(|v| v.name.clone()),
+        "relations": relations,
+        "last": cs.last,
+    })
 }

@@ -100,3 +100,76 @@ fn save_and_load_round_trip() {
     }
 }
 
+
+fn byte_tok() -> model_exper::Tok {
+    use std::str::FromStr;
+    use tokenizers::Tokenizer;
+    // Byte-level BPE with no merges: one token per byte, ids = byte values, spelled
+    // with GPT-2's byte-to-unicode table.
+    let printable = |b: u32| (0x21..=0x7E).contains(&b) || (0xA1..=0xAC).contains(&b) || (0xAE..=0xFF).contains(&b);
+    let mut vocab = serde_json::Map::new();
+    let mut shifted = 0;
+    for b in 0..256u32 {
+        let ch = if printable(b) {
+            char::from_u32(b).unwrap()
+        } else {
+            shifted += 1;
+            char::from_u32(255 + shifted).unwrap()
+        };
+        vocab.insert(ch.to_string(), serde_json::json!(b));
+    }
+    let j = serde_json::json!({
+        "version": "1.0", "truncation": null, "padding": null, "added_tokens": [], "normalizer": null,
+        "pre_tokenizer": {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": true},
+        "post_processor": null,
+        "decoder": {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": true},
+        "model": {"type": "BPE", "dropout": null, "unk_token": null, "continuing_subword_prefix": null,
+                  "end_of_word_suffix": null, "fuse_unk": false, "byte_fallback": false, "ignore_merges": false,
+                  "vocab": vocab, "merges": []},
+    });
+    model_exper::Tok::new(Tokenizer::from_str(&j.to_string()).unwrap())
+}
+
+fn tiny() -> model_exper::Model {
+    use candle_core::{DType, Device};
+    use candle_nn::{VarBuilder, VarMap};
+    let cfg: model_exper::Config = serde_json::from_str(
+        r#"{"model_type":"qwen3","hidden_size":64,"intermediate_size":96,"num_hidden_layers":3,
+            "num_attention_heads":4,"num_key_value_heads":2,"head_dim":16,"vocab_size":256,
+            "rms_norm_eps":1e-6,"rope_theta":10000.0}"#,
+    )
+    .unwrap();
+    let vm = VarMap::new();
+    model_exper::Model::new(&cfg, VarBuilder::from_varmap(&vm, DType::F32, &Device::Cpu)).unwrap()
+}
+
+fn fact(subject: &str, answer: &str) -> align::Fact {
+    align::Fact {
+        relation: "capital".into(),
+        subject: subject.into(),
+        answers: vec![answer.into()],
+        prompt: format!("The capital of {subject} is"),
+        prefix: format!("The capital of {subject}"),
+    }
+}
+
+#[test]
+fn trials_swap_one_slot() {
+    use model_exper::Hook;
+    let (m, tok) = (tiny(), byte_tok());
+    let (x, y) = (fact("Spain", "Madrid"), fact("France", "Paris"));
+    let e = align::encode(&tok, &x).unwrap().unwrap();
+    assert_eq!(tok.decode(&e.ids[e.at..=e.at]).unwrap(), "n", "last subject token of Spain");
+    let mut cap = align::KeyCapture::new(e.at, m.n_layers());
+    align::greedy(&m, &e.ids, &mut [&mut cap as &mut dyn Hook], 1, &[], |_| false).unwrap();
+    let own = cap.keys[1].as_ref().unwrap().to_vec1::<f32>().unwrap();
+    let far: Vec<f32> = own.iter().enumerate().map(|(i, v)| v + if i % 2 == 0 { 30.0 } else { -30.0 }).collect();
+    let t = canonical::trials(&m, &tok, &[], &x, &y, 1, vec![("plain".into(), None), ("own".into(), Some(own)), ("far".into(), Some(far))], 6)
+        .unwrap();
+    // Its own key changes nothing; a very different key changes the probabilities.
+    assert_eq!(t[0].text, t[1].text);
+    assert!((t[0].p_key - t[1].p_key).abs() < 1e-6 * t[0].p_key.max(1e-30) + 1e-12);
+    assert!((t[0].p_prompt - t[1].p_prompt).abs() <= 1e-6 * t[0].p_prompt + 1e-12);
+    assert!((t[2].p_key.ln() - t[0].p_key.ln()).abs() > 1e-3);
+    assert!(t.iter().all(|r| r.p_key > 0.0 && r.p_key < 1.0));
+}

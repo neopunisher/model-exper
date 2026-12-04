@@ -31,12 +31,18 @@ use candle_core::{Device, Tensor};
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 
-use crate::align::{self, Fill, Map};
+use crate::align::{self, Fact, Fill, Map, Swap};
+use crate::hooks::Hook;
+use crate::model::Model;
+use crate::tokens::Tok;
 
 /// One model's map into the canonical space.
 #[derive(Clone, Debug)]
 pub struct View {
     pub name: String,
+    /// The model's repo id ("Qwen/Qwen3-0.6B"), so a host can find the view for the
+    /// model it is running. Empty if unknown.
+    pub repo: String,
     /// The block whose residual stream (at the last subject token) is the key.
     pub block: usize,
     pub mu: DVector<f64>,
@@ -192,6 +198,7 @@ pub fn fit(names: &[String], blocks: &[usize], keys: &[DMatrix<f64>], has: &[Vec
     let views = (0..k)
         .map(|i| View {
             name: names[i].clone(),
+            repo: String::new(),
             block: blocks[i],
             mu: mus[i].clone(),
             r: rs[i].clone(),
@@ -214,6 +221,8 @@ struct Meta {
 #[derive(Serialize, Deserialize)]
 struct ViewMeta {
     name: String,
+    #[serde(default)]
+    repo: String,
     block: usize,
     hidden: usize,
     s: f64,
@@ -223,6 +232,11 @@ struct ViewMeta {
 impl Canonical {
     pub fn view(&self, name: &str) -> Option<&View> {
         self.views.iter().find(|v| v.name == name)
+    }
+
+    /// The view for a model, by repo id.
+    pub fn view_for_repo(&self, repo: &str) -> Option<&View> {
+        self.views.iter().find(|v| !v.repo.is_empty() && v.repo == repo)
     }
 
     /// A → canonical → B as one affine map, usable wherever a pairwise [`Map`] is.
@@ -257,7 +271,7 @@ impl Canonical {
             views: self
                 .views
                 .iter()
-                .map(|v| ViewMeta { name: v.name.clone(), block: v.block, hidden: v.mu.len(), s: v.s, facts: v.facts })
+                .map(|v| ViewMeta { name: v.name.clone(), repo: v.repo.clone(), block: v.block, hidden: v.mu.len(), s: v.s, facts: v.facts })
                 .collect(),
         };
         std::fs::write(dir.join("canonical.json"), serde_json::to_string_pretty(&meta)?)?;
@@ -281,6 +295,7 @@ impl Canonical {
                     mu: DVector::from_iterator(mu.len(), mu.into_iter().map(f64::from)),
                     offset: DVector::from_iterator(o.len(), o.into_iter().map(f64::from)),
                     name: m.name,
+                    repo: m.repo,
                     block: m.block,
                     s: m.s,
                     facts: m.facts,
@@ -289,4 +304,59 @@ impl Canonical {
             .collect::<Result<Vec<_>>>()?;
         Ok(Canonical { dim: meta.dim, views, residual: meta.residual, iterations: meta.iterations })
     }
+}
+
+/// What the recipient does with one key in the slot (see [`trials`]).
+#[derive(Clone, Debug, Serialize)]
+pub struct Trial {
+    pub label: String,
+    /// A short greedy continuation.
+    pub text: String,
+    /// Probability of the key's fact's answer (y's) and of the prompt's own (x's),
+    /// as the next words.
+    pub p_key: f64,
+    pub p_prompt: f64,
+    /// The continuation starts with y's answer / x's answer.
+    pub says_key: bool,
+    pub says_prompt: bool,
+}
+
+/// Run `model` on fact `x`'s prompt ("The capital of Germany is") with the residual
+/// stream after `block`, at x's last subject token, replaced by each key in turn
+/// (`None`: left alone), and report what it says: a greedy continuation of up to
+/// `max_new` tokens and the probabilities of y's answer and x's answer.
+pub fn trials(
+    model: &Model,
+    tok: &Tok,
+    eos: &[u32],
+    x: &Fact,
+    y: &Fact,
+    block: usize,
+    keys: Vec<(String, Option<Vec<f32>>)>,
+    max_new: usize,
+) -> Result<Vec<Trial>> {
+    let e = align::encode(tok, x)?.with_context(|| format!("no clean subject boundary in {:?} for this tokenizer", x.prompt))?;
+    let conts = vec![tok.encode(&format!(" {}", y.answers[0]), false)?, tok.encode(&format!(" {}", x.answers[0]), false)?];
+    let mut out = Vec::with_capacity(keys.len());
+    for (label, key) in keys {
+        let (ids, lp) = match &key {
+            Some(k) => {
+                let mut sw = Swap::new(model, block, e.at, k)?;
+                let ids = align::greedy(model, &e.ids, &mut [&mut sw as &mut dyn Hook], max_new, eos, |_| false)?;
+                let mut sw = Swap::new(model, block, e.at, k)?;
+                (ids, align::continuation_logprobs(model, &e.ids, &conts, &mut [&mut sw as &mut dyn Hook])?)
+            }
+            None => (align::greedy(model, &e.ids, &mut [], max_new, eos, |_| false)?, align::continuation_logprobs(model, &e.ids, &conts, &mut [])?),
+        };
+        let text = tok.decode_clean(&ids)?;
+        out.push(Trial {
+            label,
+            says_key: align::judge(&text, &y.answers, true) == align::Verdict::Yes,
+            says_prompt: align::judge(&text, &x.answers, true) == align::Verdict::Yes,
+            p_key: lp[0].exp(),
+            p_prompt: lp[1].exp(),
+            text,
+        });
+    }
+    Ok(out)
 }

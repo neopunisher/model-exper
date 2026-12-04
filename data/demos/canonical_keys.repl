@@ -1,0 +1,24 @@
+# Plato's Key through one canonical space. Recall reads a "key" at the last subject
+# token ("France" in "The capital of France is"); later blocks look the answer up.
+# examples/platos_canonical.rs fits one shared space for the keys of Qwen3-0.6B,
+# SmolLM2-360M, SmolLM2-135M and DeepSeek-R1-Distill-1.5B: four maps, not twelve.
+# :canon swap runs this model on another subject's prompt with a donor model's key
+# carried in through that space. Nothing is trained, and the context is untouched.
+# Written for Qwen3-0.6B; on another model in the space, pick other donors.
+:canon
+# SmolLM2-360M's key for France, in "The capital of Germany is": Qwen says Paris
+# (70%), about as often as with its own key for France (71%). The same key rotated
+# at random does nothing.
+:canon swap smol360 capital/France
+# Another family through the same space: DeepSeek-R1-Distill (qwen2, 1536 wide).
+:canon swap ds15 capital/France
+:canon swap ds15 element_symbol/gold
+# SmolLM2-135M, a 576-wide llama: Brazil's language in Argentina's prompt.
+:canon swap smol135 language/Brazil
+# The key points at what the recipient already stores; it does not carry the
+# answer. Qwen barely gets Fiji's capital even from its own key, so the donor's
+# key moves it no further.
+:canon swap smol360 capital/Fiji
+# Jordan's key weakens Riyadh in Saudi Arabia's prompt (59% to 23%) but does not
+# bring Amman out, and neither does Qwen's own key.
+:canon swap smol360 capital/Jordan
