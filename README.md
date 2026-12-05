@@ -48,7 +48,7 @@ cargo run --release --features metal -- --serve        # then open http://127.0.
 - **Persona space map.** 2D, 3D (three PCs, drag to rotate) or 2D + time (slot order as depth). Each token is a clean re-read with steering off. The orange trail is the model's own steered residual stream as it writes. Points can be colored by origin, position, the Assistant Axis or any direction, and arrows show where each direction points.
 - **Next tokens.** The top candidates for the next few tokens on a greedy path, three ways: as running, with every steer off (the context recomputed without them), and before the latest edit. These are raw probabilities, before temperature, top-p and penalties. `:compare [STEPS] [K]` prints the same at the prompt. A steer added after the last token only changes predictions from the next token on, so step +1 can match.
 - **Another model's key.** Shown once `platos_canonical` has saved a canonical key space (see [One canonical key space](#one-canonical-key-space)) and the running model is in it. Pick a donor model, a relation and a subject: the panel runs this model on another subject's prompt with the donor's key for that subject carried in through the space, next to this model's own key for it and a random rotation of the donor's key. It shows each reply and the probability of both answers. `:canon swap DONOR RELATION/SUBJECT [| INTO]` does the same at the prompt, and the "canonical keys" demo plays a tour.
-- **Where an input sits.** A map of the canonical space: all 1174 known subjects (2D or 3D, the top three principal components). Type a word or phrase and each ticked model reads its key, which is carried into the space and plotted with the known subjects nearest it. The other models load on first use. With a relation ("auto" tries every one and keeps the best fit), the running model also answers that relation's prompt for another subject with each key swapped in. **Picture…** does the same for a JPEG, PNG or WebP through CLIP (see [Pictures](#pictures-through-clip)). `:canon embed`, `:canon picture` and `:canon map` do this at the prompt.
+- **Where an input sits.** A map of the canonical space: all 1174 known subjects (2D or 3D, the top three principal components). Type a word or phrase and each ticked model reads its key, which is carried into the space and plotted with the known subjects nearest it. The other models load on first use. With a relation ("auto" tries every one and keeps the best fit), the running model also answers that relation's prompt for another subject with each key swapped in. **Picture…** does the same for a JPEG, PNG or WebP through CLIP (see [Pictures](#pictures-through-clip)). `:canon embed`, `:canon picture` and `:canon map` do this at the prompt. The known subjects are grouped into clusters (12 by default), drawn as outlines with a number and a label; hover one for its size, relations and most central subjects. Under the map, **Sample a cluster, move a point** draws points from a cluster (or between two) and shows what the models say with each one swapped into a prompt. Click a dot or a sample to pick it up, then drag it on the 2D map, nudge it toward a cluster, along an axis or at random, or walk it to another cluster and see where the answer changes (see [Clusters, samples and moving points](#clusters-samples-and-moving-points)).
 - **Self-talk.** `:swap` swaps every user/assistant label so the model's replies become the user's, and `:selftalk [TURNS] [TOKENS] [exact]` repeats swap-and-answer (`src/selfchat.rs`). On Qwen3-0.6B the conversation falls into an echo within one to three turns.
 - **Model switching.** Pick from Qwen3 (0.6–8B), Qwen2.5 (0.5–7B), SmolLM2 (135M–1.7B), DeepSeek-R1-Distill-Qwen-1.5B (a reasoning model that always thinks), Llama 3.2 (1B, 3B; gated, needs `HF_TOKEN`), TinyLlama 1.1B and Mistral 7B (gated), or type any llama/mistral/qwen2/qwen3 repo. Uncached ones download after a confirmation that shows the approximate bf16 size; `:models` lists them. Each model keeps its own persona space and directions: `out/` for Qwen3-0.6B, `out/models/<repo>/` for others. The "build directions" demo makes them in seconds; `:persona build` takes minutes. The same works at the prompt with `:model REPO` and `:models`.
 - **Telemetry.** Every event (each command, each token with its live persona coordinates and axis projection, and the state after each command) is appended to `out/telemetry/<unix time>.jsonl`.
@@ -64,7 +64,7 @@ wasm/site.sh OUT                    # OUT/: index.html, wasm/, assets/, for any 
 
 - `wasm/` is the bindings crate: `Playground::new` takes the model's files as bytes, `exec` runs a REPL line, and a `:gen` runs one token per `resume` so the worker can stream tokens and take a Stop between them (`Ctx::set_gen_budget`, `repl::continue_gen`).
 - `web/wasm/worker.js` fetches `config.json`, `tokenizer.json` and `model.safetensors` from Hugging Face (kept in Cache Storage), then the model's directions and persona space from `assets/`. `web/wasm/transport.js` sets `window.MX_API`, which `web/index.html` uses instead of the `--serve` endpoints, and waits for a **Load the model** click before downloading anything.
-- `site.sh` takes the assets from `out/models/<repo>/`: build them natively first with `--model REPO --script data/demos/build_directions.repl -e ":persona build"`. If the model is in the canonical space, it also bundles the space and its map (about 6 MB) for the "Where an input sits" panel. Only the running model reads keys there, and `:canon swap` is left out (it needs the other models' cached keys). With the picture map, the site also gets CLIP's image tower in f16 (176 MB, made once from the Hugging Face cache by `examples/clip_vision.rs`). The page fetches it only for the first picture; `NO_PICTURES=1` leaves it out. The browser can't switch models, read files or build a persona space; everything else is the same commands. With `SELF_HOST=1`, the model's files are copied from the local Hugging Face cache into the site, and the page fetches them from the site instead of huggingface.co.
+- `site.sh` takes the assets from `out/models/<repo>/`: build them natively first with `--model REPO --script data/demos/build_directions.repl -e ":persona build"`. If the model is in the canonical space, it also bundles the space and its map (about 6 MB) for the "Where an input sits" panel. Only the running model reads keys there, and `:canon swap` is left out (it needs the other models' cached keys). The clusters work there too: fitting them and the map took 0.2 s, six samples 2 s, a 10-step walk 3 s and each drag step 0.3 s, with SmolLM2-135M. With the picture map, the site also gets CLIP's image tower in f16 (176 MB, made once from the Hugging Face cache by `examples/clip_vision.rs`). The page fetches it only for the first picture; `NO_PICTURES=1` leaves it out. The browser can't switch models, read files or build a persona space; everything else is the same commands. With `SELF_HOST=1`, the model's files are copied from the local Hugging Face cache into the site, and the page fetches them from the site instead of huggingface.co.
 - Building it needs `rustup target add wasm32-unknown-unknown` and `wasm-bindgen-cli` 0.2.127. The library builds for wasm32 with `--no-default-features`, which drops the Hugging Face client (`hub`).
 
 ## The two kinds of edit
@@ -439,6 +439,88 @@ python3 -I examples/pictures/prep_coco.py . out/pictures/coco   # needs nlphuji/
 cargo run --release --features metal --example canonical_pictures
 ```
 
+### Clusters, samples and moving points
+
+`src/clusters.rs` groups the 1174 known subjects with spherical k-means (cosine about the points' centre, the measure the nearest subjects use; k-means++ starts, the best of 8). The clusters are numbered by size and labelled by their commonest relation and two most central subjects. Each cluster also gets a Gaussian in the full 256 dimensions: its members' mean, their top 8 principal directions with each one's spread, and one spread for every other direction. Its *spread* is the root-mean-square distance of its members from their mean, and distances below are in those units.
+
+In the REPL (`src/repl/explore.rs`), and behind the panel:
+
+- `:canon clusters [K]` fits and lists them.
+- `:canon sample C[~D] [n=N] [t=T] [temp=X] [rel=R] [models=..]` draws N points from cluster C (or mixes C and D at t), carries each into every model with the space's inverse map, and swaps it into a prompt of the cluster's commonest relation. The prompt's own subject is chosen outside the cluster. An answer counts when it names, as whole words, the answer of a known subject of that relation that isn't the prompt's own; its class is that subject's cluster.
+- `:canon point SUBJECT|REL/SUBJECT|#C|input|sampleN` picks up a point. `:canon move X Y [Z]` puts it at those map coordinates, `:canon nudge toward=C [step=F] | axis=1|2|3 [step=F] | noise=S [from=start] | back` moves it in the full space (noise in units of its cluster's spread), and `:canon walk to=C [steps=N]` goes straight to cluster C's centre and reports where the answer first leaves its starting class.
+- A move on the map changes only the map's three coordinates. The map's axes are orthonormal, so moving to (x, y) adds a combination of the two axes and leaves the other 254 directions as they were. Two points that look close on the map can still be far apart, and the panel says so.
+
+The clusters at k 12 (mean cosine to their centre 0.62):
+
+| # | Subjects | Relations | Most central |
+|---|---|---|---|
+| 1 | 191 | antonym 52%, french word 46% | full, new, to eat, day |
+| 2 | 164 | capital 59%, language 22%, currency 19% | Mozambique, Morocco, Nicaragua, Cambodia |
+| 3 | 130 | company country 63%, founder 36% | Toshiba, Panasonic, Nvidia, Nissan |
+| 4 | 113 | capital 39%, currency 31%, language 30% | Poland, Hungary, Croatia, Ukraine |
+| 5 | 108 | city country 100% | Seville, Guangzhou, Isfahan, Nagoya |
+| 6 | 76 | animal young 53%, inventor 37%, french word 11% | horse, pigeon, fish, rabbit |
+| 7 | 73 | book author 100% | Of Mice and Men, Jane Eyre, The Metamorphosis, The Count of Monte Cristo |
+| 8 | 70 | landmark country 96% | the Sydney Opera House, the Shwedagon Pagoda, the Golden Temple, the Space Needle |
+| 9 | 66 | team city 100% | Raiders, Bruins, Bulls, Buccaneers |
+| 10 | 65 | state capital 77%, city country 17%, capital 3% | North Carolina, Minnesota, Wisconsin, Michigan |
+| 11 | 62 | element symbol 100% | zirconium, cobalt, chromium, vanadium |
+| 12 | 56 | athlete sport 98% | Mario Lemieux, Rory McIlroy, Sidney Crosby, Maria Sharapova |
+
+The countries split in two: Europe (4) and the rest of the world (2), each with its capitals, languages and currencies. A relation that sits wholly in one cluster can't tell whether a sample decodes as its class, since any subject of the relation is in it; clusters 2 and 4 can.
+
+`examples/canonical_clusters.rs` measures them on each model, the model reading its own points: 20 samples from each cluster, then, from 8 known subjects that each model gets right, a walk to another cluster's centre and random moves of 0.5 to 3 spreads.
+
+**Samples decode as their class.** Each cell is how often the model named a known subject of the relation other than the prompt's own (out of 20), then how many of those were in the cluster sampled. Chance is the cluster's share of the relation's subjects:
+
+| # | Relation | qwen06 | smol360 | smol135 | ds15 | Chance |
+|---|---|---|---|---|---|---|
+| 1 | antonym | 15% / 100% | 15% / 100% | 30% / 100% | 35% / 100% | 100% |
+| 2 | capital | 20% / 100% | 60% / 92% | 5% / 100% | 0% / – | 68% |
+| 3 | company country | 10% / 100% | 30% / 100% | 30% / 100% | 5% / 100% | 100% |
+| 4 | capital | 70% / 100% | 65% / 100% | 0% / – | 0% / – | 31% |
+| 5 | city country | 45% / 100% | 85% / 94% | 100% / 95% | 85% / 100% | 91% |
+| 6 | animal young | 0% / – | 45% / 100% | 55% / 100% | 15% / 100% | 100% |
+| 7 | book author | 15% / 100% | 55% / 100% | 40% / 100% | 10% / 100% | 97% |
+| 8 | landmark country | 40% / 100% | 90% / 100% | 70% / 100% | 80% / 100% | 98% |
+| 9 | team city | 90% / 100% | 100% / 100% | 100% / 100% | 80% / 100% | 97% |
+| 10 | state capital | 0% / – | 25% / 100% | 0% / – | 0% / – | 100% |
+| 11 | element symbol | 75% / 100% | 85% / 100% | 35% / 100% | 55% / 100% | 100% |
+| 12 | athlete sport | 100% / 100% | 95% / 100% | 100% / 100% | 45% / 100% | 100% |
+
+Where chance is below 100%, the samples mostly stay in their class. From the European cluster, Qwen and SmolLM2-360M named a capital 70% and 65% of the time, every one of them European, against 31% by chance. From cluster 2, SmolLM2-360M's capitals were 92% from cluster 2, against 68%. The smaller models often name nothing: SmolLM2-135M and DeepSeek never named a capital from either country cluster, and a sample of US states only ever drew one from SmolLM2-360M.
+
+**A directed move flips the answer before a random one does.** The walks start from 8 subjects whose own point gives an answer of their own cluster, and go straight to the other cluster's centre, about 1.0–1.2 spreads away for the two country clusters:
+
+| Walk | Model | Answer leaves its class | at (median, spreads) | Names the target cluster |
+|---|---|---|---|---|
+| Europe → 2 | Qwen3-0.6B | 8/8 | 0.8 | 1/8 |
+| Europe → 2 | SmolLM2-360M | 8/8 | 0.7 | 8/8, at 0.7 |
+| Europe → 2 | SmolLM2-135M | 8/8 | 0.6 | 0/8 |
+| 2 → Europe | Qwen3-0.6B | 8/8 | 0.7 | 4/8, at 0.9 |
+| 2 → Europe | SmolLM2-360M | 8/8 | 0.8 | 8/8, at 0.9 |
+| 2 → Europe | SmolLM2-135M | 8/8 | 0.4 | 0/8 |
+| elements → books | Qwen3-0.6B | 8/8 | 0.8 | (another relation) |
+| elements → books | SmolLM2-360M | 2/8 | 1.1 | |
+| elements → books | SmolLM2-135M | 8/8 | 1.1 | |
+| elements → books | DeepSeek-R1-1.5B | 8/8 | 0.9 | |
+
+Leaving the class usually means the model stops naming any known subject ("located in the capital city of…") rather than naming one of the other cluster. SmolLM2-360M is the exception: in all 16 country walks it ends up naming a capital of the other cluster (France's point gives Paris until 0.9 of the way, then Khartoum). In the playground, Qwen's France gives Paris for 60% of the way to cluster 2, then Rabat. DeepSeek gave no starting capital an answer in its own cluster, so it has no country walks.
+
+Moved the same subjects' points a random direction instead, the answer left its class this often (of 8 subjects, at 0.5 / 1 / 1.5 / 2 / 3 spreads):
+
+| Start | Qwen3-0.6B | SmolLM2-360M | SmolLM2-135M | DeepSeek-R1-1.5B |
+|---|---|---|---|---|
+| Europe | 0, 1, 2, 1, 5 | 0, 1, 1, 0, 4 | 2, 4, 5, 6, 7 | – |
+| cluster 2 | 5, 6, 5, 7, 8 | 0, 1, 4, 7, 5 | 2, 4, 7, 7, 7 | – |
+| elements | 1, 2, 1, 4, 5 | 0, 2, 2, 4, 3 | 2, 5, 3, 3, 6 | 2, 3, 3, 2, 2 |
+
+Qwen and SmolLM2-360M keep a European capital through random moves of 1–2 spreads, but lose it 0.7–0.8 spreads toward cluster 2. The directions between clusters matter more than distance. Qwen's cluster 2 capitals are fragile in any direction (5 of 8 change at half a spread).
+
+```bash
+cargo run --release --features metal --example canonical_clusters -- --n 20
+```
+
 Not done yet: base models (the post's Qwen2.5-1.5B/7B/14B, Llama-3.2-3B, Llama-3.1-8B, Mistral-7B, Falcon3-7B and DeepSeek-7B are all llama/qwen2 and run on this decoder; Gemma, GLM and Granite don't), the MLP baseline, the whitened and Wasserstein variants, and the paraphrase check for dark memories. The runs check free memory before each model and as they go, and stop below `--min-free` (default 30%).
 
 ## Examples
@@ -455,13 +537,14 @@ cargo run --release --features accelerate --example platos_more # its follow-ups
 cargo run --release --features accelerate --example platos_canonical # one canonical key space for every model, against direct
 cargo run --release --features metal --example canonical_pictures # pictures into that space through CLIP, measured on COCO
 cargo run --release --example clip_vision -- out/platos/canonical/256/clip_vision.safetensors   # CLIP's image tower alone in f16, for the browser
+cargo run --release --features metal --example canonical_clusters # clusters of that space: samples, walks and noise, per model
 ```
 
 From one run of `sad_direction` with 8 hand-written pairs: the plain reply is "A dog is a loyal companion who always follows its owner around…". With a 2× push at `resid.11` it becomes "A dog is a creature of shadows, often left behind by the world." In the mid-stream demo the push is switched off after 12 tokens, that text is deleted and the cache recomputed, and the model goes back to "A dog is a loyal and affectionate companion…".
 
 ## Tests
 
-`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace. `tests/thinking.rs` checks that the thinking cap forces the closing phrase at exactly `max` tokens, that the floor nudges instead of closing, and that a reply never ends inside an open think block; `tests/selfchat.rs` covers each chat template, DeepSeek's included. `tests/align.rs` checks answer judging, that Procrustes recovers a planted rotation and scale (square and non-square), that chained maps compose, that the top-k rotation recovers a map inside a subspace, that ridge recovers a linear map and its rescaling restores the spread, that continuation log-probabilities match one-token-at-a-time runs, and that a swapped key reaches the next blocks. `tests/canonical.rs` checks that the canonical space recovers planted rotations when each view misses different facts, that two views reduce to pairwise Procrustes, that a saved space loads back, and that the playground's swap trials leave the reply unchanged when the key put back is the model's own, and change it when the key is a different one. `tests/atlas.rs` checks that the atlas places planted facts so each one is its own nearest and the models agree, that it loads back unchanged (it was once saved transposed), that a key read from the prefix alone equals the key at the subject token of the whole prompt, `:canon embed` through the REPL on a space loaded the way the browser loads it, the picture map's two routes and their save and load, CLIP's resize, crop and normalisation, `:canon picture` from an upload with a tiny made-up CLIP handed over the way the browser does it, and (when CLIP is in the Hugging Face cache) that the f16 image tower gives full CLIP's embedding. `tests/stops.rs` checks the repeat finder, that p(stop) follows the stop logit, that deleted stops are resampled and counted down, that running ahead predicts the next `:gen` and changes nothing, and that the loop guard marks, stops and rewinds.
+`cargo test --features metal` (or without the feature on other machines) checks the surgery on tiny random-weight llama, qwen2 and qwen3 models. Each exact edit must match a fresh run. Spliced edits must leave layer-0 keys and values identical to a fresh run (that tests the re-rotation). Hiding must equal deleting with gaps, a neuron push must equal adding its `down_proj` column, and clearing steering then recomputing must leave no trace. `tests/thinking.rs` checks that the thinking cap forces the closing phrase at exactly `max` tokens, that the floor nudges instead of closing, and that a reply never ends inside an open think block; `tests/selfchat.rs` covers each chat template, DeepSeek's included. `tests/align.rs` checks answer judging, that Procrustes recovers a planted rotation and scale (square and non-square), that chained maps compose, that the top-k rotation recovers a map inside a subspace, that ridge recovers a linear map and its rescaling restores the spread, that continuation log-probabilities match one-token-at-a-time runs, and that a swapped key reaches the next blocks. `tests/canonical.rs` checks that the canonical space recovers planted rotations when each view misses different facts, that two views reduce to pairwise Procrustes, that a saved space loads back, and that the playground's swap trials leave the reply unchanged when the key put back is the model's own, and change it when the key is a different one. `tests/atlas.rs` checks that the atlas places planted facts so each one is its own nearest and the models agree, that it loads back unchanged (it was once saved transposed), that a key read from the prefix alone equals the key at the subject token of the whole prompt, `:canon embed` through the REPL on a space loaded the way the browser loads it, the picture map's two routes and their save and load, CLIP's resize, crop and normalisation, `:canon picture` from an upload with a tiny made-up CLIP handed over the way the browser does it, and (when CLIP is in the Hugging Face cache) that the f16 image tower gives full CLIP's embedding. It also runs `:canon clusters`, `sample`, `point`, `move`, `nudge` and `walk` through the REPL on the tiny model's space. `tests/clusters.rs` checks that k-means recovers planted groups the same way every time, that samples have their cluster's mean and spread and land in it, and that a move on the map changes nothing off it. `tests/stops.rs` checks the repeat finder, that p(stop) follows the stop logit, that deleted stops are resampled and counted down, that running ahead predicts the next `:gen` and changes nothing, and that the loop guard marks, stops and rewinds.
 
 ## Limits
 

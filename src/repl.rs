@@ -15,6 +15,8 @@ macro_rules! outln {
     ($($t:tt)*) => { crate::repl::emit_text(format!("{}\n", format!($($t)*))) };
 }
 
+mod explore;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write;
@@ -158,8 +160,17 @@ canonical key space (Plato's Key: one shared space for several models' subject k
   :canon picture [rel=RELATION] PATH   a picture (JPEG, PNG or WebP) into the space through CLIP, with a map
                           fitted on the known subjects' names (examples/canonical_pictures.rs); its nearest
                           known subjects, and this model answering the relation's prompt with it as the key
-  :canon map              send the map of every known subject (for the playground)
-  :canon clear | drop     forget the embedded inputs | unload the other models
+  :canon map              send the map of every known subject and its clusters (for the playground)
+  :canon clusters [K]     group the known subjects into K clusters (k-means on cosine; 12 by default)
+  :canon sample C[~D] [n=N] [t=T] [temp=X] [rel=R] [models=a,b|all]   draw N points from cluster C's
+                          Gaussian (mean + top 8 directions + the rest), or between C and D at T, swap each
+                          into a prompt of C's commonest relation, and see whose answer each model gives
+  :canon point SUBJECT|REL/SUBJECT|#C|input|sample[N]|back [rel=R] [models=..]   pick a point to move
+  :canon move X Y [Z]     move it on the map (map coordinates; every direction off the map stays fixed)
+  :canon nudge toward=C [step=F] | axis=1|2|3 [step=F] | noise=SIZE [from=start] | back   move it by a
+                          step (noise: a random direction, SIZE times its starting cluster's spread)
+  :canon walk to=C [steps=N]   walk it to cluster C's centre: where does each model's answer change class?
+  :canon clear | drop     forget the inputs, samples and moved point (clusters stay) | unload the other models
 automation (run during :gen, right after a token is made)
   :every N CMD            e.g.  :every 32 :evict 4 256
   :when TEXT CMD          e.g.  :when "sorry" :del /sorry/
@@ -1915,6 +1926,8 @@ struct CanonState {
     clip: Option<(crate::vision::ClipVision, crate::vision::PictureMap)>,
     /// The host can supply them on request (the browser fetches CLIP on the first picture).
     pictures_offered: bool,
+    /// Clusters, sampled points and the point being moved (`:canon clusters` etc.).
+    explore: explore::Explore,
 }
 
 fn canon_load(dir: &Path) -> Result<CanonState> {
@@ -1932,6 +1945,7 @@ fn canon_load(dir: &Path) -> Result<CanonState> {
         inputs: Vec::new(),
         clip: None,
         pictures_offered: false,
+        explore: Default::default(),
     };
     cs.atlas = match Atlas::load(dir) {
         Ok(a) if a.dim == cs.space.dim && a.entries.len() <= cs.facts.len() => Some(a),
@@ -1955,6 +1969,7 @@ pub fn set_canonical(c: &mut Ctx, space: Canonical, atlas: Atlas) {
         inputs: Vec::new(),
         clip: None,
         pictures_offered: false,
+        explore: Default::default(),
     });
 }
 
@@ -2194,19 +2209,24 @@ fn canon_cmd(s: &mut Session, c: &mut Ctx, rest: &str) -> Result<()> {
             outln!("{} known subjects in {} relations · PC1–3 hold {:.0}%, {:.0}%, {:.0}% of their spread", a.entries.len(), a.relations().len(),
                 100.0 * a.explained[0], 100.0 * a.explained[1], 100.0 * a.explained[2]);
             emit(|| v);
+            explore::ensure_clusters(cs, None)?;
+            let v = explore::clusters_json(cs);
+            emit(|| v);
         }
+        "clusters" | "sample" | "point" | "move" | "nudge" | "walk" => explore::exec(s, c, sub, args)?,
         "embed" => canon_embed(s, c, args)?,
         "picture" => canon_picture(s, c, args)?,
         "clear" => {
             cs.inputs.clear();
-            outln!("cleared the embedded inputs");
+            cs.explore.clear();
+            outln!("cleared the inputs, the samples and the moved point");
         }
         "drop" => {
             let n = cs.probes.len();
             cs.probes.clear();
             outln!("unloaded {n} other model(s)");
         }
-        other => bail!(":canon {other}? :canon [load DIM|DIR] | facts [RELATION] | swap DONOR REL/SUBJECT [| SUBJECT] | embed [rel=R] [models=..] TEXT | map | clear | drop"),
+        other => bail!(":canon {other}? :canon [load DIM|DIR] | facts [RELATION] | swap DONOR REL/SUBJECT [| SUBJECT] | embed [rel=R] [models=..] TEXT | picture PATH | map | clusters [K] | sample C[~D] | point SPEC | move X Y | nudge .. | walk to=C | clear | drop"),
     }
     Ok(())
 }
@@ -2245,6 +2265,7 @@ fn canon_state(c: &Ctx) -> Value {
         "swap": !cs.dir.starts_with("(bundled)"),
         "pictures": cs.clip.is_some() || cs.pictures_offered || (!cfg!(target_arch = "wasm32") && cs.dir.join("pictures.json").exists()),
         "pictures_loaded": cs.clip.is_some(),
+        "clusters": explore::summary(cs),
     })
 }
 
@@ -2353,7 +2374,10 @@ fn canon_embed(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
         if let Some(nr) = &nr {
             outln!("  {:<8} in {}: {}", "", rel.as_deref().unwrap_or_default().replace('_', " "), nr.iter().take(3).map(label).collect::<Vec<_>>().join(" · "));
         }
-        points.push(json!({"model": n, "xyz": xyz.map(|x| (x * 1000.0).round() / 1000.0), "nearest": nn, "in_relation": nr}));
+        points.push(json!({"model": n, "xyz": xyz.map(|x| (x * 1000.0).round() / 1000.0), "nearest": nn, "in_relation": nr, "cluster": explore::cluster_tag(cs, p)}));
+    }
+    if !pts.is_empty() {
+        cs.explore.last_input = Some(pts.iter().fold(nalgebra::DVector::zeros(cs.space.dim), |a, p| a + &p.2) / pts.len() as f64);
     }
     // Do the models agree? Cosine between their points, about the map's centre.
     let mut pairs = Vec::new();
@@ -2468,8 +2492,9 @@ fn canon_picture(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
         ask = json!({"recipient": vb.name, "prompt": x.prompt, "prompt_subject": x.subject, "prompt_answer": x.answers[0],
             "near_subject": y.subject, "near_answer": y.answers[0], "rows": rows});
     }
+    cs.explore.last_input = Some(p.clone());
     let v = json!({"t": "canon_embed", "kind": "picture", "text": name, "path": path, "relation": rel, "auto": false,
-        "prompt": format!("CLIP {}", crate::vision::CLIP_REPO), "points": [{"model": "picture", "xyz": xyz.map(|x| (x * 1000.0).round() / 1000.0), "nearest": nn, "in_relation": Value::Null}],
+        "prompt": format!("CLIP {}", crate::vision::CLIP_REPO), "points": [{"model": "picture", "xyz": xyz.map(|x| (x * 1000.0).round() / 1000.0), "nearest": nn, "in_relation": Value::Null, "cluster": explore::cluster_tag(cs, &p)}],
         "pairs": [], "ask": ask, "baseline": {"same": atlas.agree_same, "other": atlas.agree_other}});
     cs.inputs.push(v.clone());
     if cs.inputs.len() > 8 {

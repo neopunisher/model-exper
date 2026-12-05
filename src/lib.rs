@@ -22,6 +22,7 @@
 pub mod align;
 pub mod atlas;
 pub mod canonical;
+pub mod clusters;
 pub mod config;
 pub mod hooks;
 pub mod kv;

@@ -152,6 +152,68 @@ fn canon_embed_through_the_repl() {
 }
 
 #[test]
+fn canon_clusters_sample_and_move_through_the_repl() {
+    let (m, tok) = (tiny(), byte_tok());
+    let (space, a) = tiny_space(&m, &tok);
+    let mut s = Session::new(Arc::new(m));
+    let mut c = Ctx::new(tok, "test/tiny", false);
+    repl::set_canonical(&mut c, space, a);
+    let events: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let sink = events.clone();
+    repl::set_sink(Some(Box::new(move |ev| sink.borrow_mut().push(ev))));
+    let run = |s: &mut Session, c: &mut Ctx, line: &str, t: &str| -> Value {
+        events.borrow_mut().clear();
+        repl::exec(s, c, line).unwrap();
+        let ev = events.borrow();
+        assert!(!ev.iter().any(|e| e["t"] == "error"), "{line}: {:?}", ev.iter().find(|e| e["t"] == "error"));
+        ev.iter().find(|e| e["t"] == t).cloned().unwrap_or_else(|| panic!("{line}: no {t} event"))
+    };
+
+    let cl = run(&mut s, &mut c, ":canon clusters 3", "canon_clusters");
+    assert_eq!(cl["k"], 3);
+    assert_eq!(cl["assign"].as_array().unwrap().len(), 30);
+    let sizes: u64 = cl["clusters"].as_array().unwrap().iter().map(|k| k["size"].as_u64().unwrap()).sum();
+    assert_eq!(sizes, 30);
+
+    let sm = run(&mut s, &mut c, ":canon sample 1 n=3", "canon_samples");
+    assert_eq!(sm["cluster"], 1);
+    assert_eq!(sm["samples"].as_array().unwrap().len(), 3);
+    assert_eq!(sm["rate"][0]["model"], "tiny");
+    assert_eq!(sm["rate"][0]["n"], 3);
+    let mixed = run(&mut s, &mut c, ":canon sample 1~2 n=2 t=0.5", "canon_samples");
+    assert_eq!(mixed["other"], 2);
+
+    let pt = run(&mut s, &mut c, ":canon point Spain", "canon_point");
+    assert_eq!(pt["from"], "capital/Spain");
+    assert_eq!(pt["moved"], 0.0);
+    assert_eq!(pt["said"][0]["model"], "tiny");
+    // A drag on the map: the point lands where asked.
+    let mv = run(&mut s, &mut c, ":canon move 0.25 -0.5", "canon_point");
+    assert!((mv["at"]["xyz"][0].as_f64().unwrap() - 0.25).abs() < 2e-3 && (mv["at"]["xyz"][1].as_f64().unwrap() + 0.5).abs() < 2e-3);
+    assert!(mv["moved"].as_f64().unwrap() > 0.0);
+    let nz = run(&mut s, &mut c, ":canon nudge noise=1 from=start", "canon_point");
+    assert!((nz["moved"].as_f64().unwrap() / nz["spread"].as_f64().unwrap() - 1.0).abs() < 0.01);
+    let back = run(&mut s, &mut c, ":canon nudge back", "canon_point");
+    assert_eq!(back["moved"], 0.0);
+    let w = run(&mut s, &mut c, ":canon walk to=2 steps=2", "canon_walk");
+    assert_eq!(w["steps"].as_array().unwrap().len(), 3);
+    assert_eq!(w["to"], 2);
+    run(&mut s, &mut c, ":canon point sample2", "canon_point");
+    // Refitting with fewer clusters renumbers the point's cluster; it can still move.
+    run(&mut s, &mut c, ":canon clusters 6", "canon_clusters");
+    run(&mut s, &mut c, ":canon clusters 2", "canon_clusters");
+    assert!(run(&mut s, &mut c, ":canon nudge noise=0.5", "canon_point")["start"].as_u64().unwrap() <= 2);
+    run(&mut s, &mut c, ":canon clusters 3", "canon_clusters");
+
+    // Clearing forgets the point but keeps the clusters (k 3, not the default).
+    events.borrow_mut().clear();
+    repl::exec(&mut s, &mut c, ":canon clear").unwrap();
+    assert!(repl::exec(&mut s, &mut c, ":canon move 0 0").is_err() || events.borrow().iter().any(|e| e["t"] == "error"));
+    assert_eq!(run(&mut s, &mut c, ":canon clusters", "canon_clusters")["k"], 3);
+    repl::set_sink(None);
+}
+
+#[test]
 fn picture_map_routes() {
     // Planted: "texts" (unit vectors in 12 dims) map linearly onto points in 4.
     let n = 40;

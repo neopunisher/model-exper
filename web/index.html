@@ -144,6 +144,23 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
 #cmap-out .near > span:nth-child(odd) { color: var(--text-secondary); display: inline-flex; gap: 5px; align-items: center; }
 #cmap-out .near code { font-family: var(--mono); font-size: 12px; }
 #cmap-out .near i.c { color: var(--text-muted); font-style: normal; font-size: 11px; }
+#cx h3 { font-size: 13px; margin: 14px 0 6px; font-weight: 600; }
+#cx .row { margin: 4px 0; }
+#cx select { max-width: 190px; }
+#cx button { padding: 3px 8px; }
+#cx input[type=number] { background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; font-family: var(--mono); }
+#cx .hint { font-size: 11.5px; color: var(--text-muted); margin: 4px 0; }
+#cx-out { font-size: 12.5px; margin-top: 6px; }
+#cx-out .head { color: var(--text-secondary); margin: 8px 0 6px; }
+#cx-out .head b, #cx-out code { font-family: var(--mono); color: var(--text-primary); }
+#cx-out table { border-collapse: collapse; width: 100%; font-size: 12px; }
+#cx-out td, #cx-out th { text-align: left; padding: 3px 8px 3px 0; border-top: 1px solid var(--grid); vertical-align: top; }
+#cx-out th { color: var(--text-muted); font-weight: 600; font-size: 11.5px; border-top: 0; }
+#cx-out td.t { font-family: var(--mono); color: var(--text-primary); white-space: pre-wrap; word-break: break-word; }
+#cx-out tr.flip td { background: var(--changed-bg); }
+.clb { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; font: 600 11px/16px var(--sans); text-align: center; color: #fff; background: var(--c); }
+.clb.own, .clb.none { background: none; color: var(--text-muted); border: 1px solid var(--border); font-weight: 400; }
+#cmap.grab { cursor: grabbing; }
 #cmap-out img.thumb { float: right; max-width: 120px; max-height: 96px; border-radius: 6px; margin: 0 0 6px 10px; border: 1px solid var(--border); }
 #map.dragging { cursor: grabbing; }
 </style>
@@ -253,11 +270,41 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
       <div class="row small" style="margin:6px 0">
         view <select id="cmap-view"><option value="2d">2D</option><option value="3d">3D</option></select>
         <label class="check"><input type="checkbox" id="cmap-all"> colour every relation</label>
+        <label class="check" title="k-means on cosine over the known subjects; each outline covers the central 85% of a cluster's dots on this view"><input type="checkbox" id="cmap-hulls" checked> clusters</label>
+        <select id="cmap-k" title="how many clusters"><option>6</option><option>8</option><option>10</option><option selected>12</option><option>16</option><option>20</option></select>
         <span id="cmap-hint"></span>
       </div>
       <svg id="cmap" viewBox="0 0 600 420" role="img" aria-label="Canonical key space map"></svg>
       <div class="legend" id="cmap-legend"></div>
       <div id="cmap-out"></div>
+      <div id="cx" hidden>
+        <h3>Sample a cluster, move a point <span class="hint">what each model says when a point that no model produced is swapped into a prompt</span></h3>
+        <div class="row small">
+          sample <select id="cx-a"></select>
+          mixed with <select id="cx-b"><option value="">nothing</option></select>
+          at t <input type="number" id="cx-t" value="0.5" min="0" max="1" step="0.1" style="width:58px" title="0: all the first cluster, 1: all the second">
+          n <input type="number" id="cx-n" value="6" min="1" max="50" style="width:52px">
+          <button type="button" id="cx-sample" title="draws from the cluster's Gaussian (its mean, top 8 directions and a spread for the rest) and swaps each into a prompt of the cluster's commonest relation">Sample</button>
+        </div>
+        <div class="row small">
+          point: click a dot or a sample on the map, or start at
+          <button type="button" id="cx-centre">the centre of the sampled cluster</button>
+          <button type="button" id="cx-input">the latest input</button>
+        </div>
+        <div class="row small" id="cx-moves">
+          move toward <select id="cx-to"></select>
+          <button type="button" data-nudge="toward" title="a tenth of the way to that cluster's centre">step ×0.1</button>
+          <button type="button" id="cx-walk" title="ten steps straight to that cluster's centre: where does the answer change?">walk there</button>
+          · <button type="button" data-nudge="noise=0.5" title="a random direction in the full space, half the starting cluster's spread">noise ½</button>
+          <button type="button" data-nudge="noise=1">noise 1</button>
+          <button type="button" data-nudge="noise=2">noise 2</button>
+          · <button type="button" data-nudge="axis=1 step=0.25">PC1 +</button>
+          <button type="button" data-nudge="axis=2 step=0.25">PC2 +</button>
+          <button type="button" data-nudge="back">back</button>
+        </div>
+        <div class="hint" id="cx-note">Drag the orange point on the 2D map to move it. A drag moves it along PC1 and PC2 only: its other coordinates stay as they were, so the map shows an approximation of where it is, and two points that look close can still be far apart.</div>
+        <div id="cx-out"></div>
+      </div>
     </section>
     <section class="card">
       <h2>Feelings and traits in the latest reply <span class="hint" id="meter-hint"></span></h2>
@@ -374,6 +421,13 @@ function onEvent(ev, entry, isGen) {
       appendLiveChip(ev); schedule(); break;
     case "state": applyState(ev, isGen); break;
     case "canon_atlas": cAtlas = ev; renderCanonMap(); break;
+    case "canon_clusters":
+      // Another k renumbers the clusters: what was shown in the old numbers goes.
+      if (cClusters && cClusters.k !== ev.k) { cSamples = cWalk = cPoint = cPoint0 = null; cxLast = ""; }
+      cClusters = ev; cHot = -1; renderCanonMap(); break;
+    case "canon_samples": cSamples = ev; cxLast = "samples"; renderCanonMap(); break;
+    case "canon_point": if (ev.how === "point") cPoint0 = ev; cPoint = ev; cxLast = "point"; renderCanonMap(); break;
+    case "canon_walk": cWalk = ev; cxLast = "walk"; renderCanonMap(); break;
     case "progress": setStatus(ev.total ? `${ev.label}: ${(ev.loaded / 1048576).toFixed(0)} of ${(ev.total / 1048576).toFixed(0)} MB` : ev.label); break;
   }
 }
@@ -595,6 +649,7 @@ function drawMap() {
     };
   } else {
     // Normalise each axis to [-1, 1], rotate (yaw about the vertical, then pitch), orthographic.
+    cInv = null;
     const nrm = (v, k) => ((clampK(v, k) - ext[k][0]) / (ext[k][1] - ext[k][0])) * 2 - 1;
     const s = Math.min(W, H) * 0.34, cx = W / 2, cy = H / 2 + 6;
     const [cyw, syw, cp, sp] = [Math.cos(rot.yaw), Math.sin(rot.yaw), Math.cos(rot.pitch), Math.sin(rot.pitch)];
@@ -1098,6 +1153,24 @@ $("canon-card").addEventListener("click", (e) => {
 });
 // ---------- where an input sits in the canonical space (:canon embed / :canon map) ----------
 let cAtlas = null, cAsked = false, cKey = "", cPts = [], cRot = { yaw: -0.6, pitch: 0.3 }, cDrag = null;
+// Clusters and the point being moved (:canon clusters | sample | point | move | nudge | walk).
+let cClusters = null, cSamples = null, cPoint = null, cPoint0 = null, cWalk = null, cxLast = "";
+let cxSeen = null, cHulls = [], cHot = -1, cInv = null, cProbe = null, cGrab = null, cMoveTo = null, cGrabbed = false, cxKey = "";
+const clColor = (q) => `hsl(${(Math.round((q * 360) / (cClusters?.k || 12)) + 205) % 360} 62% 56%)`;   // q 1-based
+const clBadge = (q, own) => own ? `<span class="clb own" title="the prompt's own answer: the key made no difference">=</span>` : q ? `<span class="clb" style="--c:${clColor(q)}" title="cluster ${q}: ${esc(cClusters?.clusters[q - 1]?.label || "")}">${q}</span>` : `<span class="clb none" title="not a known subject's answer">·</span>`;
+function convexHull(pts) {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function inPoly(x, y, P) { let r = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) r = !r; } return r; }
+const polyArea = (P) => Math.abs(P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+const xModels = () => [...document.querySelectorAll("#cmap-models input:checked")].map((x) => x.value);
+const xModelsArg = () => { const m = xModels(); return m.length ? ` models=${m.join(",")}` : ""; };
 const MODEL_COLORS = ["--series-1", "--series-2", "--series-3", "--series-4"];
 const thumbs = new Map();   // uploaded path -> object URL, for the panel's thumbnail
 const modelColor = (name) => { if (name === "picture") return "var(--text-primary)"; const v = st.canon?.views || []; const k = Math.max(0, v.findIndex((x) => x.name === name)); return `var(${MODEL_COLORS[k % 4]})`; };
@@ -1124,7 +1197,33 @@ function renderCanonMap() {
       return `<label class="check" title="${esc(v.repo)} · resid.${v.block}${v.name === c.current ? "" : " · loaded on first use"}"><input type="checkbox" value="${esc(v.name)}"${on ? " checked" : ""}><i class="sw" style="background:${modelColor(v.name)}"></i>${esc(v.name)}${note}</label>`;
     }).join("");
   }
+  syncExplore(c);
   drawCanonMap();
+}
+function syncExplore(c) {
+  // :canon clear (or a new space) forgets the point and the samples: drop ours when the
+  // state goes from having them to not (events arrive before the state that follows them).
+  const ex = c.clusters, was = cxSeen;
+  cxSeen = ex || null;
+  if (was && ex && was.point && !ex.point) { cPoint = cPoint0 = cWalk = null; if (cxLast !== "samples") cxLast = ""; }
+  if (was && ex && was.samples && !ex.samples) { cSamples = null; if (cxLast === "samples") cxLast = ""; }
+  $("cx").hidden = !cClusters;
+  if (!cClusters) return;
+  const key = cClusters.clusters.map((k) => k.label).join("|");
+  if (cxKey !== key) {
+    cxKey = key;
+    $("cmap-k").value = String(cClusters.k);
+    const opts = cClusters.clusters.map((k) => `<option value="${k.id}">${k.id} · ${esc(k.label.replace(/_/g, " "))}</option>`).join("");
+    for (const id of ["cx-a", "cx-b", "cx-to"]) {
+      const prev = $(id).value;
+      $(id).innerHTML = (id === "cx-b" ? `<option value="">nothing</option>` : "") + opts;
+      if ([...$(id).options].some((o) => o.value === prev)) $(id).value = prev; else if (id === "cx-to") $(id).value = "2";
+    }
+  }
+  const has = !!(ex ? ex.point : cPoint);
+  document.querySelectorAll("#cx-moves button").forEach((b) => (b.disabled = !has));
+  $("cx-input").disabled = !(c.inputs && c.inputs.length);
+  renderExplore();
 }
 function drawCanonMap() {
   const svg = $("cmap"); svg.innerHTML = ""; cPts = [];
@@ -1138,7 +1237,8 @@ function drawCanonMap() {
   $("cmap-hint").textContent = `${A.subjects.length} known subjects · PC1–3 hold ${A.explained.map((e) => (100 * e).toFixed(0) + "%").join(", ")} of their spread${view === "3d" ? " · drag to rotate" : ""}`;
   // Extents: the middle 98% of the subjects, and every input point.
   const q = (arr, f) => { const s = [...arr].sort((a, b) => a - b); return s[Math.round(f * (s.length - 1))]; };
-  const ins = inputs.flatMap((x) => x.points.map((p) => p.xyz));
+  const ins = inputs.flatMap((x) => x.points.map((p) => p.xyz))
+    .concat(cSamples ? cSamples.samples.map((x) => x.at.xyz) : [], cWalk ? cWalk.steps.map((x) => x.at.xyz) : [], cPoint ? [cPoint.origin] : [], cPoint && !cGrab && !cMoveTo ? [cPoint.at.xyz] : []);
   const ext = [0, 1, 2].map((k) => {
     const vals = A.subjects.map((s) => s[3 + k]);
     let lo = Math.min(q(vals, 0.01), ...ins.map((p) => p[k])), hi = Math.max(q(vals, 0.99), ...ins.map((p) => p[k]));
@@ -1150,6 +1250,7 @@ function drawCanonMap() {
   if (view === "2d") {
     const m = { l: 14, r: 14, t: 12, b: 22 };
     project = ([x, y]) => ({ X: m.l + ((clampK(x, 0) - ext[0][0]) / (ext[0][1] - ext[0][0])) * (W - m.l - m.r), Y: H - m.b - ((clampK(y, 1) - ext[1][0]) / (ext[1][1] - ext[1][0])) * (H - m.t - m.b), d: 0 });
+    cInv = (X, Y) => [ext[0][0] + ((X - m.l) / (W - m.l - m.r)) * (ext[0][1] - ext[0][0]), ext[1][0] + ((H - m.b - Y) / (H - m.t - m.b)) * (ext[1][1] - ext[1][0])];
     const o = project([0, 0]);
     el("line", { x1: m.l, x2: W - m.r, y1: o.Y, y2: o.Y, class: "grid" }, svg); el("line", { x1: o.X, x2: o.X, y1: m.t, y2: H - m.b, class: "grid" }, svg);
     el("text", { x: W - m.r, y: H - 4, "text-anchor": "end" }, svg).textContent = "PC1 →";
@@ -1169,12 +1270,29 @@ function drawCanonMap() {
   const nearSet = new Map();
   if (latest) for (const p of latest.points) for (const n of p.nearest.slice(0, 3)) nearSet.set(n.i, n);
   const items = A.subjects.map((s, i) => ({ s, i, p: project([s[3], s[4], s[5]]) })).sort((a, b) => b.p.d - a.p.d);
+  // Clusters: an outline round the central 85% of each one's dots on this view.
+  const CL = $("cmap-hulls").checked && cClusters && cClusters.assign.length === A.subjects.length ? cClusters : null;
+  cHulls = [];
+  if (CL) {
+    const pos = new Map(items.map((x) => [x.i, x.p]));
+    const gh = el("g", {}, svg);
+    for (const k of CL.clusters) {
+      const pts = k.members.map((j) => pos.get(j)).filter(Boolean).map((p) => [p.X, p.Y]);
+      const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length, my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+      const keep = pts.map((p) => [Math.hypot(p[0] - mx, p[1] - my), p]).sort((a, b) => a[0] - b[0]).slice(0, Math.max(3, Math.ceil(pts.length * 0.85))).map((x) => x[1]);
+      const P = convexHull(keep);
+      const cx = keep.reduce((a, p) => a + p[0], 0) / keep.length, cy = keep.reduce((a, p) => a + p[1], 0) / keep.length;
+      const hot = cHot === k.id;
+      const path = el("path", { d: `M${P.map((p) => p.map((v) => v.toFixed(1)).join(",")).join("L")}Z`, fill: clColor(k.id), "fill-opacity": hot ? 0.16 : 0.07, stroke: hot ? "#f08c00" : clColor(k.id), "stroke-opacity": hot ? 1 : 0.55, "stroke-width": hot ? 2.5 : 1, "stroke-linejoin": "round" }, gh);
+      cHulls.push({ id: k.id, P, area: polyArea(P), cx, cy, path });
+    }
+  }
   const g = el("g", {}, svg);
   for (const { s, i, p } of items) {
-    const inRel = s[2] === relIdx, near = nearSet.has(i);
-    const fill = colorAll ? relColor(s[2], A.relations.length) : inRel || near ? "var(--text-secondary)" : "var(--neutral-dot)";
-    el("circle", { cx: p.X, cy: p.Y, r: near ? 3.5 : inRel ? 2.6 : 2, fill, "fill-opacity": colorAll ? 0.75 : inRel || near ? 0.9 : 0.35 }, g);
-    cPts.push({ x: p.X, y: p.Y, label: `<b>${esc(s[0])}</b> → ${esc(s[1])}<br>${esc(A.relations[s[2]].name.replace(/_/g, " "))}${s[6] ? " · held out of the fit" : ""}` });
+    const inRel = s[2] === relIdx, near = nearSet.has(i), q = CL ? CL.assign[i] : 0;
+    const fill = colorAll ? relColor(s[2], A.relations.length) : inRel || near ? "var(--text-secondary)" : q ? clColor(q) : "var(--neutral-dot)";
+    el("circle", { cx: p.X, cy: p.Y, r: near ? 3.5 : inRel ? 2.6 : 2, fill, "fill-opacity": colorAll ? 0.75 : inRel || near ? 0.9 : q ? 0.6 : 0.35 }, g);
+    cPts.push({ x: p.X, y: p.Y, pick: `${A.relations[s[2]].name}/${s[0]}`, label: `<b>${esc(s[0])}</b> → ${esc(s[1])}<br>${esc(A.relations[s[2]].name.replace(/_/g, " "))}${s[6] ? " · held out of the fit" : ""}${q ? ` · cluster ${q}` : ""}<br><i>click to move it</i>` });
   }
   // Inputs: one point per model, joined to their mean; older ones faded.
   const labels = [];
@@ -1205,10 +1323,84 @@ function drawCanonMap() {
     el("text", { x: p.X + 5, y: p.Y - 4, style: "fill:var(--text-secondary)" }, svg).textContent = n.subject;
   }
   for (const L of labels) el("text", { x: L.X + 9, y: L.Y + 4, style: `fill:var(--text-primary);font-weight:${L.old ? 400 : 700};opacity:${L.old ? 0.6 : 1}` }, svg).textContent = L.text;
+  // Cluster numbers and labels; the samples, the walk and the point go on top.
+  // Largest first; a label that would overlap one already placed moves down a line.
+  const placed = [];
+  for (const h of [...cHulls].sort((a, b) => b.area - a.area)) {
+    const k = cClusters.clusters[h.id - 1], hot = cHot === h.id;
+    const subj = (k.label.split(": ")[1] || k.label).split(", ");
+    const short = subj.join(", ").length > 24 ? subj[0] : subj.join(", ");
+    const w = 22 + short.length * 5.6;
+    let y = h.cy;
+    for (let tries = 0; tries < 8 && placed.some((b) => Math.abs(b.y - y) < 15 && h.cx < b.x + b.w && h.cx + w > b.x); tries++) y += 15;
+    placed.push({ x: h.cx - 8, y, w: w + 8 });
+    h.ly = y;
+    el("circle", { cx: h.cx, cy: y, r: 8, fill: hot ? "#f08c00" : clColor(h.id), stroke: "var(--surface-1)", "stroke-width": 1.5 }, svg);
+    const t = el("text", { x: h.cx, y: y + 3.5, "text-anchor": "middle", style: "fill:#fff;font-weight:700;font-size:10px;pointer-events:none" }, svg); t.textContent = h.id;
+    el("text", { x: h.cx + 11, y: y + 4, style: `fill:var(--text-primary);font-size:${hot ? 11.5 : 10.5}px;font-weight:${hot ? 700 : 500};paint-order:stroke;stroke:var(--surface-1);stroke-width:3px;pointer-events:none` }, svg).textContent = short;
+  }
+  drawExplore(svg, project);
   $("cmap-legend").innerHTML = (latest ? latest.points.map((p) => p.model === "picture" ? `<span><i class="sw box" style="background:var(--text-primary);transform:rotate(45deg) scale(.8)"></i>picture, through CLIP</span>` : `<span><i class="sw" style="background:${modelColor(p.model)}"></i>${esc(p.model)}</span>`).join("") : "") +
     (colorAll ? A.relations.map((r, k) => `<span><i class="sw" style="background:${relColor(k, A.relations.length)}"></i>${esc(r.name.replace(/_/g, " "))}</span>`).join("")
       : `<span><i class="sw" style="background:var(--neutral-dot)"></i>known subject</span>${relIdx >= 0 ? `<span><i class="sw" style="background:var(--text-secondary)"></i>${esc(A.relations[relIdx].name.replace(/_/g, " "))}</span>` : ""}`);
   renderCanonOut(latest, A);
+}
+// Samples, a walk and the moved point on the map.
+function drawExplore(svg, project) {
+  cProbe = null;
+  if (cSamples) cSamples.samples.forEach((x, i) => {
+    const p = project(x.at.xyz), q = cSamples.cluster, r = 4.5;
+    el("path", { d: `M${p.X - r},${p.Y - r}L${p.X + r},${p.Y + r}M${p.X - r},${p.Y + r}L${p.X + r},${p.Y - r}`, stroke: clColor(q), "stroke-width": 2.5 }, svg);
+    cPts.push({ x: p.X, y: p.Y, pick: `sample${i + 1}`, label: `<b>sample ${i + 1}</b> from cluster ${q}${cSamples.other ? ` mixed with ${cSamples.other}` : ""} · lands in ${x.at.cluster} near ${esc(x.at.near[0]?.subject || "")}<br>${x.said.map((w) => `${esc(w.model)}: <code>${esc(w.text.trim().slice(0, 40))}</code>`).join("<br>")}<br><i>click to move it</i>` });
+  });
+  if (cWalk) {
+    const P = cWalk.steps.map((x) => project(x.at.xyz));
+    el("polyline", { points: P.map((p) => `${p.X},${p.Y}`).join(" "), fill: "none", stroke: "var(--text-primary)", "stroke-width": 1.2, "stroke-dasharray": "3 3", "stroke-opacity": 0.7 }, svg);
+    cWalk.steps.forEach((x, i) => {
+      const w = x.said[0], q = w && !w.own ? w.cluster : null;
+      el("circle", { cx: P[i].X, cy: P[i].Y, r: 4, fill: q ? clColor(q) : "var(--surface-1)", stroke: "var(--text-primary)", "stroke-width": 1 }, svg);
+      cPts.push({ x: P[i].X, y: P[i].Y, label: `<b>walk t ${x.t.toFixed(2)}</b> · in cluster ${x.at.cluster}<br>${x.said.map((w) => `${esc(w.model)}: <code>${esc(w.text.trim().slice(0, 40))}</code>`).join("<br>")}` });
+    });
+  }
+  if (cPoint) {
+    const O = project(cPoint.origin), N = cGrab ? { X: cGrab.X, Y: cGrab.Y } : project(cPoint.at.xyz);
+    el("line", { x1: O.X, y1: O.Y, x2: N.X, y2: N.Y, stroke: "#f08c00", "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg);
+    el("circle", { cx: O.X, cy: O.Y, r: 4, fill: "none", stroke: "#f08c00", "stroke-width": 1.5 }, svg);
+    el("circle", { cx: N.X, cy: N.Y, r: 8, fill: "#f08c00", "fill-opacity": cGrab || cMoveTo ? 0.5 : 0.9, stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+    cProbe = N;
+    cPts.push({ x: N.X, y: N.Y, label: `<b>the moved point</b> (from ${esc(cPoint.from)})<br>in cluster ${cPoint.at.cluster} near ${esc(cPoint.at.near[0]?.subject || "")}${$("cmap-view").value === "2d" ? "<br><i>drag to move it</i>" : ""}` });
+  }
+}
+function saidRow(w, was) {
+  const q = w.own ? null : w.cluster, flip = was !== undefined && q !== was;
+  return { flip, html: `<td>${esc(w.model)}</td><td>${clBadge(q, w.own)}</td><td class="t">${esc(w.text.trim())}</td><td>${w.subject && !w.own ? esc(w.subject) : ""}${flip ? ` <b>changed</b>${was ? ` from ${was}` : ""}` : ""}</td>` };
+}
+function renderExplore() {
+  const out = $("cx-out");
+  if (!cClusters) { out.innerHTML = ""; return; }
+  const name = (q) => esc(cClusters.clusters[q - 1]?.label.replace(/_/g, " ") || "");
+  if (cxLast === "samples" && cSamples) {
+    const S = cSamples, rel = S.relation.replace(/_/g, " ");
+    out.innerHTML = `<div class="head">${S.samples.length} points drawn from cluster ${clBadge(S.cluster)} <b>${name(S.cluster)}</b>${S.other ? ` mixed with ${clBadge(S.other)} at t ${S.t_mix}` : ""}, each swapped into <code>${esc(S.prompt.prompt)}</code> (its own answer: ${esc(S.prompt.answer)}).</div>
+      <div class="small">${S.rate.map((r) => `<b>${esc(r.model)}</b> named a known ${esc(rel)} subject other than the prompt's ${r.named} of ${r.n} times; ${r.in_class} of those are in cluster ${S.cluster} (chance ${(100 * S.chance).toFixed(0)}%, the cluster's share of the ${esc(rel)} subjects)`).join("<br>")}${(S.agree || []).length ? `<br>The same canonical point in each model: ${S.agree.map((a) => `${esc(a.a)}–${esc(a.b)} named the same subject on ${a.same} of the ${a.both} where both named one (shuffled ${(100 * a.chance).toFixed(0)}%)`).join("; ")}` : ""}</div>
+      <table><tr><th>#</th><th>lands in</th><th>model</th><th>class</th><th>says</th><th>known subject</th></tr>${S.samples.map((x, i) => x.said.map((w, m) => { const r = saidRow(w); return `<tr>${m ? `<td></td><td></td>` : `<td>${i + 1}</td><td>${clBadge(x.at.cluster)} <span class="small">near ${esc(x.at.near[0]?.subject || "")}</span></td>`}${r.html}</tr>`; }).join("")).join("")}</table>`;
+  } else if (cxLast === "walk" && cWalk) {
+    const Wk = cWalk, f = (t) => (t == null ? "never" : `t ${t.toFixed(2)} (${((t * Wk.distance) / Wk.spread).toFixed(1)} spreads)`);
+    const was = Wk.start_class;
+    out.innerHTML = `<div class="head">From <b>${esc(Wk.from)}</b> (cluster ${clBadge(Wk.start)}) straight to the centre of ${clBadge(Wk.to)} <b>${name(Wk.to)}</b>, ${Wk.distance.toFixed(2)} away (${(Wk.distance / Wk.spread).toFixed(1)}× cluster ${Wk.start}'s spread), in <code>${esc(Wk.prompt)}</code>.</div>
+      <div class="small">${Wk.models.map((m) => `<b>${esc(m.model)}</b>: the answer first leaves its starting class at ${f(m.flip)}; first names a subject of cluster ${Wk.to} at ${f(m.reach)}`).join("<br>")}</div>
+      <table><tr><th>t</th><th>point in</th><th>model</th><th>class</th><th>says</th><th></th></tr>${Wk.steps.map((x) => x.said.map((w, m) => { const r = saidRow(w, was[m]); return `<tr${r.flip ? ` class="flip"` : ""}>${m ? `<td></td><td></td>` : `<td>${x.t.toFixed(2)}</td><td>${clBadge(x.at.cluster)}</td>`}${r.html}</tr>`; }).join("")).join("")}</table>`;
+  } else if (cxLast === "point" && cPoint) {
+    const P = cPoint, was = cPoint0 ? cPoint0.said.map((w) => (w.own ? null : w.cluster)) : [];
+    out.innerHTML = `<div class="head"><b>${esc(P.from)}</b>${P.moved > 1e-6 ? `, moved ${P.moved.toFixed(2)} (${(P.moved / P.spread).toFixed(2)}× cluster ${P.start}'s spread)` : ""}: now in ${clBadge(P.at.cluster)} near ${P.at.near.map((n) => `<code>${esc(n.subject)}</code>`).join(", ")}, swapped into <code>${esc(P.prompt.prompt)}</code> (its own answer: ${esc(P.prompt.answer)}).</div>
+      <table><tr><th>model</th><th>class</th><th>says</th><th>known subject</th></tr>${P.said.map((w, m) => { const r = saidRow(w, P.moved > 1e-6 ? was[m] : undefined); return `<tr${r.flip ? ` class="flip"` : ""}>${r.html}</tr>`; }).join("")}</table>`;
+  } else out.innerHTML = `<div class="small">Hover a cluster for what it holds. Sample one to see what its points mean to the models, or click a dot to pick it up and move it.</div>`;
+}
+// Dragging the point: send the latest position whenever the model is free.
+function pumpMove() {
+  if (busy || !cMoveTo) { if (!cMoveTo && !cGrab) drawCanonMap(); return; }
+  const [x, y] = cMoveTo; cMoveTo = null;
+  run(`:canon move ${x.toFixed(3)} ${y.toFixed(3)}`).then(pumpMove);
 }
 function renderCanonOut(L, A) {
   const out = $("cmap-out");
@@ -1218,7 +1410,7 @@ function renderCanonOut(L, A) {
     return;
   }
   const pairs = L.pairs.length ? `<div class="small" style="margin-top:4px">Agreement, as the cosine between two models' points: ${L.pairs.map((p) => `${esc(p.a)}–${esc(p.b)} <b style="color:var(--text-primary)">${p.cos.toFixed(2)}</b>`).join(" · ")}. For comparison, on held-out known subjects the median is ${L.baseline.same.toFixed(2)} for the same subject and ${L.baseline.other.toFixed(2)} for two subjects of one relation.</div>` : "";
-  const near = `<div class="near">${L.points.map((p) => `<span><i class="sw" style="background:${modelColor(p.model)}"></i>${esc(p.model)}</span><span>${p.nearest.slice(0, 5).map((n) => `<code>${esc(n.subject)}</code> <i class="c">${esc(n.relation.replace(/_/g, " "))} ${n.cos.toFixed(2)}</i>`).join(" · ")}</span>`).join("")}</div>`;
+  const near = `<div class="near">${L.points.map((p) => `<span><i class="sw" style="background:${modelColor(p.model)}"></i>${esc(p.model)}${p.cluster ? ` ${clBadge(p.cluster)}` : ""}</span><span>${p.nearest.slice(0, 5).map((n) => `<code>${esc(n.subject)}</code> <i class="c">${esc(n.relation.replace(/_/g, " "))} ${n.cos.toFixed(2)}</i>`).join(" · ")}</span>`).join("")}</div>`;
   let ask = "";
   if (L.ask && L.ask.rows) {
     const a = L.ask, bar = (p, color) => `<div class="pbar"><i style="width:${Math.max(0.5, 75 * p).toFixed(1)}%;background:${color}"></i><b>${(100 * p).toFixed(1)}%</b></div>`;
@@ -1251,19 +1443,73 @@ $("cmap-file").onchange = async () => {
   const rel = $("cmap-rel").value;
   run(`:canon picture${rel !== "auto" && rel !== "none" ? ` rel=${rel}` : ""} ${res.path}`);
 };
-$("cmap-view").onchange = $("cmap-all").onchange = () => cAtlas && drawCanonMap();
-$("cmap").addEventListener("pointerdown", (e) => { if ($("cmap-view").value !== "3d") return; cDrag = { x: e.clientX, y: e.clientY, ...cRot }; $("cmap").setPointerCapture(e.pointerId); });
-$("cmap").addEventListener("pointermove", (e) => { if (!cDrag) return; cRot.yaw = cDrag.yaw + (e.clientX - cDrag.x) * 0.01; cRot.pitch = Math.max(-1.45, Math.min(1.45, cDrag.pitch + (e.clientY - cDrag.y) * 0.01)); tip(null); requestAnimationFrame(drawCanonMap); });
-$("cmap").addEventListener("pointerup", () => { cDrag = null; });
+$("cmap-view").onchange = $("cmap-all").onchange = $("cmap-hulls").onchange = () => cAtlas && drawCanonMap();
+$("cmap-k").onchange = () => !busy && run(`:canon clusters ${$("cmap-k").value}`);
+$("cx-sample").onclick = () => {
+  if (busy) return;
+  const b = $("cx-b").value, n = Math.max(1, Math.min(50, +$("cx-n").value || 6));
+  run(`:canon sample ${$("cx-a").value}${b ? `~${b} t=${$("cx-t").value}` : ""} n=${n}${xModelsArg()}`);
+};
+$("cx-centre").onclick = () => !busy && run(`:canon point #${$("cx-a").value}${xModelsArg()}`);
+$("cx-input").onclick = () => !busy && run(`:canon point input${xModelsArg()}`);
+$("cx-walk").onclick = () => !busy && run(`:canon walk to=${$("cx-to").value}`);
+document.querySelectorAll("#cx-moves [data-nudge]").forEach((b) => (b.onclick = () => {
+  if (busy) return;
+  const n = b.dataset.nudge;
+  run(n === "back" ? ":canon nudge back" : n === "toward" ? `:canon nudge toward=${$("cx-to").value} step=0.1` : `:canon nudge ${n}`);
+}));
+$("cmap").addEventListener("pointerdown", (e) => {
+  cGrabbed = false;
+  if ($("cmap-view").value === "2d") {
+    const [x, y] = svgPoint($("cmap"), e);
+    if (cProbe && cInv && Math.hypot(cProbe.X - x, cProbe.Y - y) < 12) {
+      cGrab = { X: x, Y: y }; cGrabbed = true; tip(null);
+      $("cmap").classList.add("grab"); $("cmap").setPointerCapture(e.pointerId);
+    }
+    return;
+  }
+  cDrag = { x: e.clientX, y: e.clientY, ...cRot, moved: false }; $("cmap").setPointerCapture(e.pointerId);
+});
+$("cmap").addEventListener("pointermove", (e) => {
+  if (cGrab) {
+    const [x, y] = svgPoint($("cmap"), e);
+    cGrab = { X: x, Y: y }; cMoveTo = cInv(x, y);
+    requestAnimationFrame(drawCanonMap); pumpMove(); return;
+  }
+  if (!cDrag) return;
+  if (Math.hypot(e.clientX - cDrag.x, e.clientY - cDrag.y) > 3) cDrag.moved = true;
+  cRot.yaw = cDrag.yaw + (e.clientX - cDrag.x) * 0.01; cRot.pitch = Math.max(-1.45, Math.min(1.45, cDrag.pitch + (e.clientY - cDrag.y) * 0.01)); tip(null); requestAnimationFrame(drawCanonMap);
+});
+$("cmap").addEventListener("pointerup", () => {
+  if (cDrag?.moved) cGrabbed = true;
+  cDrag = null;
+  if (cGrab) { cGrab = null; $("cmap").classList.remove("grab"); pumpMove(); }
+});
+// A click on a known subject or a sample picks it up as the point to move.
+$("cmap").addEventListener("click", (e) => {
+  if (cGrabbed || busy || !cClusters) return;
+  const [x, y] = svgPoint($("cmap"), e);
+  let best = null, bd = 8;
+  for (const p of cPts) { const d = Math.hypot(p.x - x, p.y - y); if (p.pick && d < bd) { bd = d; best = p; } }
+  if (best) run(`:canon point ${best.pick}${xModelsArg()}`);
+});
 $("cmap").addEventListener("dblclick", () => { cRot = { yaw: -0.6, pitch: 0.3 }; drawCanonMap(); });
 $("cmap").addEventListener("mousemove", (e) => {
   if (cDrag) return;
   const [x, y] = svgPoint($("cmap"), e);
   let best = null, bd = 10;
   for (const p of cPts) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p; } }
-  tip(best && best.label, e);
+  // Otherwise the smallest cluster outline under the pointer.
+  let hot = -1;
+  if (!best) { let ba = Infinity; for (const h of cHulls) if (h.area < ba && inPoly(x, y, h.P)) { ba = h.area; hot = h.id; } }
+  if (hot !== cHot) { cHot = hot; drawCanonMap(); }
+  if (best) { tip(best.label, e); return; }
+  if (hot > 0) {
+    const k = cClusters.clusters[hot - 1];
+    tip(`<b>Cluster ${k.id}: ${esc(k.label.replace(/_/g, " "))}</b><br>${k.size} subjects · ${k.relations.slice(0, 3).map(([r, n]) => `${esc(r.replace(/_/g, " "))} ${Math.round((100 * n) / k.size)}%`).join(", ")}<br>most central: ${k.top.map(esc).join(", ")}<br>spread ${k.spread.toFixed(2)} (root-mean-square distance from its mean)`, e);
+  } else tip(null);
 });
-$("cmap").addEventListener("mouseleave", () => tip(null));
+$("cmap").addEventListener("mouseleave", () => { tip(null); if (cHot !== -1) { cHot = -1; drawCanonMap(); } });
 document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => !busy && run(b.dataset.cmd)));
 addEventListener("resize", schedule);
 
