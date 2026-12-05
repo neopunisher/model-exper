@@ -44,11 +44,15 @@ pub fn prefix(template: Option<&str>, text: &str) -> String {
 /// Only the tokens up to the subject matter (attention is causal), so the rest of a
 /// prompt is not run.
 pub fn key(model: &Model, tok: &Tok, prefix: &str, block: usize) -> Result<Vec<f32>> {
-    let ids = tok.encode(prefix, true)?;
+    key_ids(model, &tok.encode(prefix, true)?, block)
+}
+
+/// `model`'s key for these token ids: the residual stream after `block` at the last one.
+pub fn key_ids(model: &Model, ids: &[u32], block: usize) -> Result<Vec<f32>> {
     ensure!(!ids.is_empty(), "nothing to read a key from");
     ensure!(block < model.n_layers(), "block {block} is past the model's {} blocks", model.n_layers());
     let mut cap = KeyCapture::new(ids.len() - 1, model.n_layers());
-    align::greedy(model, &ids, &mut [&mut cap as &mut dyn Hook], 1, &[], |_| false)?;
+    align::greedy(model, ids, &mut [&mut cap as &mut dyn Hook], 1, &[], |_| false)?;
     Ok(cap.keys[block].take().context("no key captured")?.to_vec1::<f32>()?)
 }
 

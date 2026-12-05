@@ -16,6 +16,7 @@ macro_rules! outln {
 }
 
 mod explore;
+mod spell;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -170,6 +171,9 @@ canonical key space (Plato's Key: one shared space for several models' subject k
   :canon nudge toward=C [step=F] | axis=1|2|3 [step=F] | noise=SIZE [from=start] | back   move it by a
                           step (noise: a random direction, SIZE times its starting cluster's spread)
   :canon walk to=C [steps=N]   walk it to cluster C's centre: where does each model's answer change class?
+  :canon spell [rel=R] [models=..] [random=N] SUBJECT   the same characters as different tokens: the
+                          subject's key with its name written several ways (its own, halves, letters, N
+                          drawn from every spelling): same point? same subject? same answer swapped in?
   :canon clear | drop     forget the inputs, samples and moved point (clusters stay) | unload the other models
 automation (run during :gen, right after a token is made)
   :every N CMD            e.g.  :every 32 :evict 4 256
@@ -182,6 +186,8 @@ other
   :think budget MIN MAX   floor and cap on think-block tokens (MAX 'none' = no cap)
   :think bias B           add B to the </think> logit while thinking (+ = stop sooner)
   :think                  show the settings and the last think block's length
+  :ways TEXT | :ways "TEXT"   count every way to write TEXT as tokens of this vocabulary (quotes keep
+                          a leading space), by token count, with a few drawn uniformly
   :stops                  p(stop) now, stop deletions left, the loop guard
   :stops eta [LIMIT] [N]  run ahead (on a copy) and count tokens until the model tries to stop:
                           sample 1 uses the session's own sampler, so it is what :gen would do;
@@ -653,6 +659,7 @@ pub fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
         }
         "persona" => persona_cmd(s, c, rest)?,
         "canon" => canon_cmd(s, c, rest)?,
+        "ways" => spell::ways(c, rest.trim().strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(rest.trim()))?,
         #[cfg(not(feature = "hub"))]
         "model" => bail!("this build can't switch models"),
         #[cfg(feature = "hub")]
@@ -2214,6 +2221,7 @@ fn canon_cmd(s: &mut Session, c: &mut Ctx, rest: &str) -> Result<()> {
             emit(|| v);
         }
         "clusters" | "sample" | "point" | "move" | "nudge" | "walk" => explore::exec(s, c, sub, args)?,
+        "spell" => spell::exec(s, c, args)?,
         "embed" => canon_embed(s, c, args)?,
         "picture" => canon_picture(s, c, args)?,
         "clear" => {
@@ -2226,7 +2234,7 @@ fn canon_cmd(s: &mut Session, c: &mut Ctx, rest: &str) -> Result<()> {
             cs.probes.clear();
             outln!("unloaded {n} other model(s)");
         }
-        other => bail!(":canon {other}? :canon [load DIM|DIR] | facts [RELATION] | swap DONOR REL/SUBJECT [| SUBJECT] | embed [rel=R] [models=..] TEXT | picture PATH | map | clusters [K] | sample C[~D] | point SPEC | move X Y | nudge .. | walk to=C | clear | drop"),
+        other => bail!(":canon {other}? :canon [load DIM|DIR] | facts [RELATION] | swap DONOR REL/SUBJECT [| SUBJECT] | embed [rel=R] [models=..] TEXT | picture PATH | map | clusters [K] | sample C[~D] | point SPEC | move X Y | nudge .. | walk to=C | spell SUBJECT | clear | drop"),
     }
     Ok(())
 }

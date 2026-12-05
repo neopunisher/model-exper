@@ -214,6 +214,35 @@ fn canon_clusters_sample_and_move_through_the_repl() {
 }
 
 #[test]
+fn canon_spell_and_ways_through_the_repl() {
+    let (m, tok) = (tiny(), byte_tok());
+    let (space, a) = tiny_space(&m, &tok);
+    let mut s = Session::new(Arc::new(m));
+    let mut c = Ctx::new(tok, "test/tiny", false);
+    repl::set_canonical(&mut c, space, a);
+    let events: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let sink = events.clone();
+    repl::set_sink(Some(Box::new(move |ev| sink.borrow_mut().push(ev))));
+    repl::exec(&mut s, &mut c, ":canon spell Spain").unwrap();
+    repl::exec(&mut s, &mut c, ":ways \" Spain\"").unwrap();
+    repl::set_sink(None);
+    let ev = events.borrow();
+    assert!(!ev.iter().any(|e| e["t"] == "error"), "{:?}", ev.iter().find(|e| e["t"] == "error"));
+    let sp = ev.iter().find(|e| e["t"] == "canon_spell").expect("a spell event");
+    assert_eq!(sp["relation"], "capital");
+    assert_eq!(sp["answer"], "Spain-city");
+    let rows = sp["models"][0]["rows"].as_array().unwrap();
+    // One byte per token and no merges: every spelling is the same tokens, kept once.
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["cut"], "own");
+    assert_eq!(rows[0]["cos"], 1.0);
+    assert_eq!(rows[0]["tokens"], 6);
+    assert_eq!(sp["models"][0]["ways"], 1.0);
+    let w = ev.iter().find(|e| e["t"] == "ways").expect("a ways event");
+    assert_eq!((w["bytes"].as_u64(), w["exact"].as_str()), (Some(6), Some("1")));
+}
+
+#[test]
 fn picture_map_routes() {
     // Planted: "texts" (unit vectors in 12 dims) map linearly onto points in 4.
     let n = 40;

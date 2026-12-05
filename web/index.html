@@ -144,6 +144,14 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
 #cmap-out .near > span:nth-child(odd) { color: var(--text-secondary); display: inline-flex; gap: 5px; align-items: center; }
 #cmap-out .near code { font-family: var(--mono); font-size: 12px; }
 #cmap-out .near i.c { color: var(--text-muted); font-style: normal; font-size: 11px; }
+#spell-out { font-size: 12.5px; }
+#spell-out .head { color: var(--text-secondary); margin: 10px 0 6px; }
+#spell-out code { font-family: var(--mono); color: var(--text-primary); }
+#spell-out table { border-collapse: collapse; width: 100%; font-size: 12px; }
+#spell-out td, #spell-out th { text-align: left; padding: 3px 8px 3px 0; border-top: 1px solid var(--grid); vertical-align: top; }
+#spell-out th { color: var(--text-muted); font-weight: 600; font-size: 11.5px; border-top: 0; }
+#spell-out td.t { font-family: var(--mono); color: var(--text-primary); white-space: pre-wrap; word-break: break-all; }
+#spell-out tr.own td { font-weight: 600; }
 #cx h3 { font-size: 13px; margin: 14px 0 6px; font-weight: 600; }
 #cx .row { margin: 4px 0; }
 #cx select { max-width: 190px; }
@@ -261,6 +269,7 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
         <input type="text" id="cmap-text" placeholder="a word or phrase, e.g. hedgehog" style="flex:1;min-width:160px">
         in <select id="cmap-rel" title="the prompt the text is read in: auto tries every relation and keeps the one whose nearest known subject is closest"></select>
         <button class="primary" id="cmap-go">Place it</button>
+        <button type="button" id="cmap-spell" title="a known subject, with its name written as tokens several ways: the tokenizer's own, two halves, letter by letter, and some drawn from every way the vocabulary can spell it. Same point? Same answer?">Spellings</button>
         <button type="button" id="cmap-pic" hidden title="a JPEG, PNG or WebP: CLIP reads it, and a map fitted on the known subjects' names carries it into the space">Picture…</button>
         <input type="file" id="cmap-file" accept="image/jpeg,image/png,image/webp" hidden>
         <span class="hint" id="cmap-pic-note" hidden>the first picture fetches CLIP's image tower, about 170 MB, once</span>
@@ -277,6 +286,7 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
       <svg id="cmap" viewBox="0 0 600 420" role="img" aria-label="Canonical key space map"></svg>
       <div class="legend" id="cmap-legend"></div>
       <div id="cmap-out"></div>
+      <div id="spell-out"></div>
       <div id="cx" hidden>
         <h3>Sample a cluster, move a point <span class="hint">what each model says when a point that no model produced is swapped into a prompt</span></h3>
         <div class="row small">
@@ -428,6 +438,7 @@ function onEvent(ev, entry, isGen) {
     case "canon_samples": cSamples = ev; cxLast = "samples"; renderCanonMap(); break;
     case "canon_point": if (ev.how === "point") cPoint0 = ev; cPoint = ev; cxLast = "point"; renderCanonMap(); break;
     case "canon_walk": cWalk = ev; cxLast = "walk"; renderCanonMap(); break;
+    case "canon_spell": cSpell = ev; renderSpell(); renderCanonMap(); break;
     case "progress": setStatus(ev.total ? `${ev.label}: ${(ev.loaded / 1048576).toFixed(0)} of ${(ev.total / 1048576).toFixed(0)} MB` : ev.label); break;
   }
 }
@@ -1154,6 +1165,7 @@ $("canon-card").addEventListener("click", (e) => {
 // ---------- where an input sits in the canonical space (:canon embed / :canon map) ----------
 let cAtlas = null, cAsked = false, cKey = "", cPts = [], cRot = { yaw: -0.6, pitch: 0.3 }, cDrag = null;
 // Clusters and the point being moved (:canon clusters | sample | point | move | nudge | walk).
+let cSpell = null;
 let cClusters = null, cSamples = null, cPoint = null, cPoint0 = null, cWalk = null, cxLast = "";
 let cxSeen = null, cHulls = [], cHot = -1, cInv = null, cProbe = null, cGrab = null, cMoveTo = null, cGrabbed = false, cxKey = "";
 const clColor = (q) => `hsl(${(Math.round((q * 360) / (cClusters?.k || 12)) + 205) % 360} 62% 56%)`;   // q 1-based
@@ -1345,9 +1357,18 @@ function drawCanonMap() {
       : `<span><i class="sw" style="background:var(--neutral-dot)"></i>known subject</span>${relIdx >= 0 ? `<span><i class="sw" style="background:var(--text-secondary)"></i>${esc(A.relations[relIdx].name.replace(/_/g, " "))}</span>` : ""}`);
   renderCanonOut(latest, A);
 }
-// Samples, a walk and the moved point on the map.
+// Samples, a walk, spellings and the moved point on the map.
 function drawExplore(svg, project) {
   cProbe = null;
+  if (cSpell) for (const m of cSpell.models) {
+    const own = project(m.rows[0].xyz);
+    for (const r of m.rows) {
+      const p = project(r.xyz);
+      if (r !== m.rows[0]) el("line", { x1: own.X, y1: own.Y, x2: p.X, y2: p.Y, stroke: modelColor(m.model), "stroke-width": 1, "stroke-opacity": 0.6, "stroke-dasharray": "2 2" }, svg);
+      el("circle", { cx: p.X, cy: p.Y, r: r === m.rows[0] ? 6 : 4, fill: r === m.rows[0] ? modelColor(m.model) : "var(--surface-1)", stroke: modelColor(m.model), "stroke-width": 2 }, svg);
+      cPts.push({ x: p.X, y: p.Y, label: `<b>${esc(cSpell.text)}</b> · ${esc(m.model)} · ${esc(r.cut)}<br><code>${esc(r.pieces.join("|"))}</code> (${r.tokens} tokens)<br>cos to its own spelling ${r.cos.toFixed(2)} · nearest ${esc(r.near)}` });
+    }
+  }
   if (cSamples) cSamples.samples.forEach((x, i) => {
     const p = project(x.at.xyz), q = cSamples.cluster, r = 4.5;
     el("path", { d: `M${p.X - r},${p.Y - r}L${p.X + r},${p.Y + r}M${p.X - r},${p.Y + r}L${p.X + r},${p.Y - r}`, stroke: clColor(q), "stroke-width": 2.5 }, svg);
@@ -1371,6 +1392,21 @@ function drawExplore(svg, project) {
     cPts.push({ x: N.X, y: N.Y, label: `<b>the moved point</b> (from ${esc(cPoint.from)})<br>in cluster ${cPoint.at.cluster} near ${esc(cPoint.at.near[0]?.subject || "")}${$("cmap-view").value === "2d" ? "<br><i>drag to move it</i>" : ""}` });
   }
 }
+function renderSpell() {
+  const out = $("spell-out");
+  if (!cSpell) { out.innerHTML = ""; return; }
+  const S = cSpell, ask = S.ask && S.ask.rows ? S.ask : null;
+  const fmt = (x) => (x >= 1e12 ? x.toExponential(2) : Math.round(x).toLocaleString());
+  let k = 0;   // the ask rows follow the spellings in order, after "no swap"
+  out.innerHTML = `<div class="head"><b>${esc(S.text)}</b> in <code>${esc(S.prompt)}</code>, its name written as tokens several ways (the tokenizer's own first; "random" ones drawn uniformly from every way the vocabulary can spell it).${ask ? ` "Swapped" is p(${esc(S.answer)}) when the key goes into <code>${esc(ask.prompt)}</code> in ${esc(ask.recipient)}.` : ""}</div>
+    <table><tr><th>model</th><th>spelling</th><th>tokens</th><th>cos to own</th><th>nearest</th><th>as the prompt</th>${ask ? "<th>swapped</th>" : ""}</tr>
+    ${S.models.map((m) => m.rows.map((r, i) => { k++; const a = ask ? ask.rows[k] : null; return `<tr${i ? "" : ` class="own"`}><td>${i ? "" : `${esc(m.model)}<br><span class="small">${fmt(m.ways)} ways</span>`}</td><td class="t">${esc(r.pieces.join("|").replace(/ /g, "␣"))}</td><td>${r.tokens}</td><td>${r.cos.toFixed(2)}</td><td>${esc(r.near)}</td><td>${r.direct_p == null ? "" : `${(100 * r.direct_p).toFixed(1)}% `}<span class="small">${esc(r.direct_text.trim().slice(0, 28))}</span></td>${ask ? `<td>${a ? (100 * a.p_key).toFixed(1) + "%" : ""}</td>` : ""}</tr>`; }).join("")).join("")}</table>`;
+}
+$("cmap-spell").onclick = () => {
+  const text = $("cmap-text").value.trim(); if (!text || busy) return;
+  const rel = $("cmap-rel").value;
+  run(`:canon spell${rel !== "auto" && rel !== "none" ? ` rel=${rel}` : ""}${xModelsArg()} ${text}`);
+};
 function saidRow(w, was) {
   const q = w.own ? null : w.cluster, flip = was !== undefined && q !== was;
   return { flip, html: `<td>${esc(w.model)}</td><td>${clBadge(q, w.own)}</td><td class="t">${esc(w.text.trim())}</td><td>${w.subject && !w.own ? esc(w.subject) : ""}${flip ? ` <b>changed</b>${was ? ` from ${was}` : ""}` : ""}</td>` };
@@ -1432,7 +1468,7 @@ $("cmap-form").onsubmit = (e) => {
   if (!models.length) return;
   run(`:canon embed rel=${$("cmap-rel").value} models=${models.join(",")} ${text}`);
 };
-$("cmap-clear").onclick = () => !busy && run(":canon clear");
+$("cmap-clear").onclick = () => { if (busy) return; cSpell = null; renderSpell(); run(":canon clear"); };
 $("cmap-pic").onclick = () => !busy && $("cmap-file").click();
 $("cmap-file").onchange = async () => {
   const f = $("cmap-file").files[0]; $("cmap-file").value = "";

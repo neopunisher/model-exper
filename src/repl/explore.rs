@@ -138,7 +138,7 @@ pub(super) fn clusters_json(cs: &CanonState) -> Value {
 }
 
 /// The models to ask: `models=a,b|all`, or the running one.
-fn pick_models(cs: &CanonState, model_name: &str, spec: Option<&str>) -> Result<Vec<String>> {
+pub(super) fn pick_models(cs: &CanonState, model_name: &str, spec: Option<&str>) -> Result<Vec<String>> {
     let all: Vec<String> = cs.space.views.iter().map(|v| v.name.clone()).collect();
     let names: Vec<String> = match spec {
         Some("all") => all.clone(),
