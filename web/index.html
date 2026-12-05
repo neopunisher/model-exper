@@ -153,6 +153,18 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
 #spell-out td.t { font-family: var(--mono); color: var(--text-primary); white-space: pre-wrap; word-break: break-all; }
 #spell-out tr.own td { font-weight: 600; }
 #cx h3 { font-size: 13px; margin: 14px 0 6px; font-weight: 600; }
+#br-wrap { overflow-x: auto; margin-top: 8px; }
+#br-tree text { font-size: 11px; }
+#br-tree text.piece { font-family: var(--mono); fill: var(--text-primary); pointer-events: none; }
+#br-tree text.leaf { font-family: var(--mono); fill: var(--text-secondary); }
+#br-tree text.ans { font-weight: 600; fill: var(--text-primary); }
+#br-out { font-size: 12.5px; }
+#br-out .head { color: var(--text-secondary); margin: 8px 0 6px; }
+#br-out table { border-collapse: collapse; width: 100%; font-size: 12px; }
+#br-out td, #br-out th { text-align: left; padding: 3px 8px 3px 0; border-top: 1px solid var(--grid); vertical-align: middle; }
+#br-out th { color: var(--text-muted); font-weight: 600; font-size: 11.5px; border-top: 0; }
+#br-out td.t { font-family: var(--mono); color: var(--text-primary); white-space: pre-wrap; word-break: break-all; }
+#br-out .bar { display: inline-block; height: 8px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
 #cx .row { margin: 4px 0; }
 #cx select { max-width: 190px; }
 #cx button { padding: 3px 8px; }
@@ -257,6 +269,22 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
         <button id="nx-go">refresh</button>
       </div>
       <div id="next"><span class="empty">nothing in the context yet</span></div>
+    </section>
+    <section class="card" id="br-card">
+      <h2>Branches <span class="hint">many continuations at once, on copies of the context that share its cached prefix, summed by the answer they come to</span></h2>
+      <form class="row small" id="br-form" autocomplete="off">
+        <select id="br-method" title="beam: k distinct paths drawn without replacement (Gumbel-top-k), weighted by p over each one's chance of being drawn · sample: n draws at temperature t, weighted by p/q · entropy: the likeliest token while the model is sure, a few branches where the next-token entropy passes h nats">
+          <option value="beam">beam (Gumbel-top-k)</option><option value="sample">sample, weighted p/q</option><option value="entropy">branch where unsure</option>
+        </select>
+        <label class="check" id="br-kw"><span id="br-kl">k</span> <input type="number" id="br-k" value="8" min="1" max="64" style="width:52px"></label>
+        <label class="check" id="br-tw" title="temperature of the search; the weights always refer to the model's own probabilities (temperature 1)">t <input type="number" id="br-t" value="1" min="0.1" max="5" step="0.1" style="width:56px"></label>
+        <label class="check" id="br-hw" style="display:none" title="branch where the next-token entropy is above this many nats">h <input type="number" id="br-h" value="1" min="0" max="10" step="0.1" style="width:56px"></label>
+        <label class="check" title="longest path, in tokens (a path also ends at its first clause: , . ; : ! ? or a line end)">len <input type="number" id="br-len" value="12" min="1" max="64" style="width:52px"></label>
+        <input type="text" id="br-text" placeholder="continue the context with… (optional, e.g. The capital of Australia is)" style="flex:1;min-width:160px" spellcheck="false">
+        <button class="primary" id="br-go">Branch</button>
+      </form>
+      <div id="br-wrap"><svg id="br-tree" role="img" aria-label="Tree of continuations"></svg></div>
+      <div id="br-out"><span class="empty small">no tree yet</span></div>
     </section>
     <section class="card" id="canon-card" hidden>
       <h2>Another model's key <span class="hint">Plato's Key: one model's subject key, carried through a canonical space shared by several models, put into this one</span></h2>
@@ -372,6 +400,7 @@ const show = (p) => JSON.stringify(p).slice(1, -1);
 const SVGNS = "http://www.w3.org/2000/svg";
 
 let st = { slots: [], map: null, persona: null, steers: [] };
+let bTree = null;          // the latest :branch tree
 let live = [];            // {i, piece, pc, axis} for the latest :gen / :step
 let removed = [];         // slots the last edit removed, shown as ghosts
 let marks = new Map();    // slot index -> "added" | "changed"
@@ -439,6 +468,7 @@ function onEvent(ev, entry, isGen) {
     case "canon_point": if (ev.how === "point") cPoint0 = ev; cPoint = ev; cxLast = "point"; renderCanonMap(); break;
     case "canon_walk": cWalk = ev; cxLast = "walk"; renderCanonMap(); break;
     case "canon_spell": cSpell = ev; renderSpell(); renderCanonMap(); break;
+    case "branch": bTree = ev; renderBranch(); break;
     case "progress": setStatus(ev.total ? `${ev.label}: ${(ev.loaded / 1048576).toFixed(0)} of ${(ev.total / 1048576).toFixed(0)} MB` : ev.label); break;
   }
 }
@@ -1392,6 +1422,122 @@ function drawExplore(svg, project) {
     cPts.push({ x: N.X, y: N.Y, label: `<b>the moved point</b> (from ${esc(cPoint.from)})<br>in cluster ${cPoint.at.cluster} near ${esc(cPoint.at.near[0]?.subject || "")}${$("cmap-view").value === "2d" ? "<br><i>drag to move it</i>" : ""}` });
   }
 }
+// ---------- branches: a tree of continuations ----------
+const BR_COLORS = ["#2a78d6", "#d0453a", "#1baf7a", "#8a5cd6", "#d9a21b", "#2bb3c0", "#d6409f", "#7a8f2a"];
+const brColor = (a) => a == null || a < 0 || a >= BR_COLORS.length ? "var(--neutral-dot)" : BR_COLORS[a];   // a: answer rank, 0 = largest share
+function brSync() {
+  const m = $("br-method").value;
+  $("br-kl").textContent = m === "sample" ? "n" : m === "beam" ? "k" : "paths";
+  if (m === "sample" && +$("br-k").value === 8) $("br-k").value = 32;
+  if (m !== "sample" && +$("br-k").value === 32) $("br-k").value = m === "beam" ? 8 : 16;
+  if (m === "entropy" && +$("br-k").value === 8) $("br-k").value = 16;
+  $("br-tw").style.display = m === "entropy" ? "none" : ""; $("br-hw").style.display = m === "entropy" ? "" : "none";
+}
+$("br-method").onchange = brSync;
+$("br-form").onsubmit = (e) => {
+  e.preventDefault(); if (busy) return;
+  const m = $("br-method").value, k = $("br-k").value, text = $("br-text").value.trim();
+  const opt = m === "beam" ? `k=${k} t=${$("br-t").value}` : m === "sample" ? `n=${k} t=${$("br-t").value}` : `leaves=${k} h=${$("br-h").value}`;
+  run(`:branch ${m} ${opt} len=${$("br-len").value}${text ? ` ${text}` : ""}`);
+};
+function renderBranch() {
+  const B = bTree, svg = $("br-tree"), out = $("br-out");
+  svg.innerHTML = "";
+  if (!B) { out.innerHTML = `<span class="empty small">no tree yet</span>`; return; }
+  const N = B.nodes, kids = N.map(() => []);
+  for (const n of N) if (n.parent != null) kids[n.parent].push(n.id);
+  // Each subtree's answer: the answer of its heaviest leaf in the sample (null if none).
+  const lead = N.map(() => null);
+  (function walk(i) {
+    const n = N[i];
+    let best = n.leaf != null ? { a: n.answer, w: n.weight } : null;
+    for (const c of kids[i]) { const b = walk(c); if (b && (!best || b.w > best.w)) best = b; }
+    lead[i] = best; return best;
+  })(0);
+  const rank = (i) => lead[i] ? lead[i].a : 1e9;
+  for (const k of kids) k.sort((x, y) => rank(x) - rank(y) || N[y].p - N[x].p);
+  // Rows: the tree's ends in depth-first order; a parent sits at its children's middle.
+  const ROW = 17, TOP = 12;
+  const y = N.map(() => 0); let row = 0;
+  (function place(i) {
+    if (!kids[i].length) { y[i] = TOP + row++ * ROW; return; }
+    for (const c of kids[i]) place(c);
+    y[i] = (y[kids[i][0]] + y[kids[i].at(-1)]) / 2;
+  })(0);
+  // Columns as wide as their longest token, squeezed to fit the card (tokens that no
+  // longer fit are in the tooltips).
+  const depth = Math.max(...N.map((n) => n.depth));
+  const W = Math.max(480, $("br-wrap").clientWidth || 560);
+  const ansX = W - 150, leafEnd = ansX - 56;
+  const colW = Array(depth + 1).fill(22);
+  for (const n of N) if (n.depth) colW[n.depth] = Math.max(colW[n.depth], Math.min(110, 10 + 6.6 * [...(n.piece || "")].length));
+  // Too wide: the columns where the likeliest path is likeliest keep their width,
+  // the rest (deep, unlikely tails) shrink to 8px.
+  let room = leafEnd - 14 - colW.slice(1).reduce((a, b) => a + b, 0);
+  if (room < 0) {
+    const best = Array(depth + 1).fill(0);
+    for (const n of N) best[n.depth] = Math.max(best[n.depth], n.p);
+    const order = [...Array(depth).keys()].map((i) => i + 1).sort((a, b) => best[a] - best[b] || b - a);
+    for (const d of order) { if (room >= 0) break; const cut = Math.min(colW[d] - 8, -room); colW[d] -= cut; room += cut; }
+  }
+  const x = [14]; for (let d = 1; d <= depth; d++) x[d] = x[d - 1] + colW[d];
+  const pmax = Math.max(1e-12, ...N.filter((n) => n.depth).map((n) => n.p));
+  const leafText = (i) => { const out = []; let j = i; while (N[j].parent != null) { if (N[j].end !== "eos") out.push(N[j].piece); j = N[j].parent; } return out.reverse().join(""); };
+  const ends = N.filter((n) => !kids[n.id].length);
+  const shown = (t) => { const s = JSON.stringify(t).slice(1, -1); return s.length > 60 ? s.slice(0, 59) + "…" : s; };
+  // Answers: the largest 8 on their own, the rest together; placed at their leaves' mean row.
+  const A = B.answers, nA = Math.min(A.length, 8), other = A.length > nA;
+  const slot = (a) => a < nA ? a : nA;
+  const groups = Array.from({ length: nA + (other ? 1 : 0) }, (_, a) => ({ a, ys: [], share: 0, label: a < nA ? (A[a].label || "(nothing)") : `${A.length - nA} others` }));
+  for (const n of N) if (n.leaf != null) { const g = groups[slot(n.answer)]; g.ys.push(y[n.id]); g.share += n.weight; }
+  const order = groups.filter((g) => g.ys.length).map((g) => ({ ...g, my: g.ys.reduce((s, v) => s + v, 0) / g.ys.length })).sort((p, q) => p.my - q.my);
+  let lastY = -1e9; for (const g of order) { g.gy = Math.max(g.my, lastY + 20); lastY = g.gy; }
+  const H = Math.max(TOP + row * ROW, lastY + 14) + 6;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.style.width = `${W}px`;
+  const gy = {}; for (const g of order) gy[g.a] = g.gy;
+  // Edges, thickest where the path so far is likeliest.
+  for (const n of N) {
+    if (n.parent == null) continue;
+    const P = N[n.parent], dead = !lead[n.id];
+    const w = 0.8 + 9 * n.p / pmax, x0 = x[P.depth], x1 = x[n.depth];
+    const d = `M${x0},${y[P.id]} C${x0 + colW[n.depth] * 0.5},${y[P.id]} ${x1 - colW[n.depth] * 0.5},${y[n.id]} ${x1},${y[n.id]}`;
+    el("path", { d, fill: "none", stroke: dead ? "var(--neutral-dot)" : brColor(lead[n.id].a), "stroke-width": w.toFixed(2), "stroke-opacity": dead ? 0.35 : 0.75, "stroke-linecap": "round" }, svg);
+    const hit = el("path", { d, fill: "none", stroke: "transparent", "stroke-width": 12 }, svg);
+    hit.onmousemove = (e) => tip(`<b>${esc(JSON.stringify(n.piece))}</b> · p ${pct(n.step_p)} after <code>${esc(shown(leafText(P.id)) || "the context")}</code><br>path so far: p ${pct(n.p)}${P.entropy != null ? ` · entropy before it ${P.entropy.toFixed(2)} nats` : ""}${n.draws ? ` · ${n.draws} draw${n.draws > 1 ? "s" : ""}` : ""}${n.end ? `<br>ends here (${n.end === "eos" ? "end token" : n.end === "done" ? "first clause complete" : "length"})${n.leaf == null ? ", dropped from the beam" : ""}` : ""}${dead && !n.end ? "<br>no path in the sample goes on from here" : ""}`, e);
+    hit.onmouseleave = () => tip(null);
+    if (colW[n.depth] >= 10 + 6.6 * [...(n.piece || "")].length - 1) {
+      const t = el("text", { x: x1 - 3, y: y[n.id] - 4, "text-anchor": "end", class: "piece", opacity: dead ? 0.45 : 1 }, svg);
+      t.textContent = JSON.stringify(n.piece).slice(1, -1);
+    }
+  }
+  // Branch points: a dot as large as the entropy there.
+  for (const n of N) if (kids[n.id].length > 1) el("circle", { cx: x[n.depth], cy: y[n.id], r: (2.5 + 1.6 * Math.min(4, n.entropy || 0)).toFixed(1), fill: "var(--surface-1)", stroke: "var(--text-secondary)", "stroke-width": 1.2 }, svg);
+  // Leaves: a dot at the path's end, its weight, then a line to its answer.
+  for (const n of ends) {
+    if (n.leaf == null) continue;
+    const yy = y[n.id], g = slot(n.answer), c = brColor(g < nA ? g : -1);
+    const dot = el("circle", { cx: x[n.depth], cy: yy, r: 3, fill: c }, svg);
+    el("path", { d: `M${x[n.depth]},${yy} L${leafEnd},${yy}`, stroke: c, "stroke-opacity": 0.25, "stroke-dasharray": "2 3" }, svg);
+    const t = el("text", { x: leafEnd + 2, y: yy + 4, class: "leaf" }, svg);
+    t.textContent = pct(n.weight);
+    const lx = leafEnd + 34;
+    el("path", { d: `M${lx},${yy} C${(lx + ansX) / 2},${yy} ${(lx + ansX) / 2},${gy[g]} ${ansX - 8},${gy[g]}`, fill: "none", stroke: c, "stroke-width": (0.6 + 8 * n.weight).toFixed(2), "stroke-opacity": 0.55 }, svg);
+    for (const e of [dot, t]) {
+      e.onmousemove = (ev) => tip(`<code>${esc(shown(leafText(n.id)))}</code><br>weight ${pct(n.weight)} · p ${pct(n.p)} · answer <b>${esc(A[n.answer]?.label || "(nothing)")}</b>${n.draws ? ` · ${n.draws} draw${n.draws > 1 ? "s" : ""}` : ""}`, ev);
+      e.onmouseleave = () => tip(null);
+    }
+  }
+  for (const g of order) {
+    const c = brColor(g.a < nA ? g.a : -1);
+    el("circle", { cx: ansX, cy: g.gy, r: (3 + 9 * Math.sqrt(g.share)).toFixed(1), fill: c }, svg);
+    const t = el("text", { x: ansX + 16, y: g.gy + 4, class: "ans" }, svg);
+    t.textContent = `${g.label.length > 16 ? g.label.slice(0, 15) + "…" : g.label}  ${pct(g.share)}`;
+  }
+  const what = B.method === "sample" ? "each draw weighted by p/q (q: the hot distribution it was drawn from)" : B.method === "beam" ? "each path weighted by p over its chance of being drawn" : "each path weighted by p";
+  out.innerHTML = `<div class="head"><b>${esc(B.how)}</b>${B.text ? ` after <code>${esc(B.text)}</code>` : ""}: ${N.filter((n) => n.leaf != null).length} paths, ${B.forwards} forward passes for ${N.length - 1} tokens (prefixes run once). Edge width: p of the path so far (thickest p ${pct(pmax)}); dots: branch points, as large as the entropy there. Share: ${what}, summed over every phrasing of an answer; p: the summed probability of the paths found (together ${pct(B.mass)}).</div>
+    <table><tr><th>answer</th><th>share</th><th>p found</th><th>paths</th><th>likeliest phrasing</th></tr>${A.slice(0, 12).map((a, i) => `<tr><td><span class="bar" style="width:10px;background:${brColor(i < nA ? i : -1)}"></span>${esc(a.label || "(nothing)")}</td><td style="white-space:nowrap"><span class="bar" style="width:${Math.max(1, Math.round(50 * a.share))}px;background:${brColor(i < nA ? i : -1)}"></span>${pct(a.share)}</td><td>${pct(a.mass)}</td><td>${a.paths}</td><td class="t">${esc(JSON.stringify(a.best))}</td></tr>`).join("")}</table>${A.length > 12 ? `<div class="small">… ${A.length - 12} more answers</div>` : ""}`;
+}
+
 function renderSpell() {
   const out = $("spell-out");
   if (!cSpell) { out.innerHTML = ""; return; }

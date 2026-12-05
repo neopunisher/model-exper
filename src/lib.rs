@@ -16,11 +16,14 @@
 //! - [`align`] and [`canonical`]: Plato's Key, subject keys mapped between models, pairwise or
 //!   through one shared space; [`atlas`] places every known subject in that space, and
 //!   [`vision`] maps pictures into it through CLIP.
+//! - [`branch`]: many continuations at once as a tree sharing its prefixes (weighted
+//!   samples, Gumbel-top-k beams, branching where the model is unsure), summed by answer.
 //! - [`stops`]: p(stop) at every step, tokens until the model stops, deleting its stop
 //!   token, and a loop guard that rewinds repeats and samples hotter.
 
 pub mod align;
 pub mod atlas;
+pub mod branch;
 pub mod canonical;
 pub mod clusters;
 pub mod encodings;

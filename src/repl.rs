@@ -17,6 +17,7 @@ macro_rules! outln {
 
 mod explore;
 mod spell;
+mod tree;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -186,6 +187,14 @@ other
   :think budget MIN MAX   floor and cap on think-block tokens (MAX 'none' = no cap)
   :think bias B           add B to the </think> logit while thinking (+ = stop sooner)
   :think                  show the settings and the last think block's length
+  :branch [beam|sample|entropy] [k=8] [n=32] [t=1] [h=1] [width=3] [leaves=16] [len=12] [TEXT]
+                          many continuations at once, as a tree sharing its prefixes (on copies;
+                          the context is left as it was), summed by the answer they come to.
+                          beam: k distinct paths (Gumbel-top-k) at temperature t; sample: n draws
+                          at t, weighted by p/q; entropy: the likeliest token until the entropy
+                          passes h nats, then up to width tokens of at least min=0.02 each.
+                          stop=clause|line|end, group=clause|word|text; TEXT is continued
+                          after the context
   :ways TEXT | :ways "TEXT"   count every way to write TEXT as tokens of this vocabulary (quotes keep
                           a leading space), by token count, with a few drawn uniformly
   :stops                  p(stop) now, stop deletions left, the loop guard
@@ -659,6 +668,7 @@ pub fn exec(s: &mut Session, c: &mut Ctx, line: &str) -> Result<bool> {
         }
         "persona" => persona_cmd(s, c, rest)?,
         "canon" => canon_cmd(s, c, rest)?,
+        "branch" => tree::exec(s, c, rest)?,
         "ways" => spell::ways(c, rest.trim().strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(rest.trim()))?,
         #[cfg(not(feature = "hub"))]
         "model" => bail!("this build can't switch models"),
