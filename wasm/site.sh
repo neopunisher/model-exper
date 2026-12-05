@@ -5,10 +5,16 @@
 #
 #   SELF_HOST=1 also copies MODEL's files from the local Hugging Face cache into
 #   OUT/hub/, and the page fetches them from there instead of huggingface.co.
+#   NO_PICTURES=1 leaves out CLIP's image tower (about 170 MB), and with it pictures.
 #
 #   OUT/index.html          web/index.html, with wasm/transport.js loaded first
 #   OUT/wasm/               worker.js, transport.js, pkg/ (from wasm/build.sh)
 #   OUT/assets/             manifest.json, dirs/, persona/, canonical/ and demos.json for MODEL
+#
+# When MODEL is a view of the canonical key space (out/platos/canonical/256), that space
+# and its map go in canonical/; with its picture map (examples/canonical_pictures.rs),
+# so do the map and CLIP's image tower in f16 (made once from the Hugging Face cache by
+# examples/clip_vision.rs), and the page offers pictures, fetched on the first one.
 #
 # MODEL (default HuggingFaceTB/SmolLM2-135M-Instruct) is fetched by the visitor's
 # browser from Hugging Face; its directions and persona space come from this
@@ -39,10 +45,20 @@ if [[ -n "${SELF_HOST:-}" ]]; then
   HUB="hub/"
 fi
 
-python3 -I - "$ROOT" "$OUT" "$MODEL" "$BASE" "$ASSETS" "$HUB" <<'PY'
+CANON="$ROOT/out/platos/canonical/256"
+PICTURES=""
+if [[ -z "${NO_PICTURES:-}" && -f "$CANON/pictures.json" ]]; then
+  if [[ ! -f "$CANON/clip_vision.safetensors" ]]; then
+    (cd "$ROOT" && cargo run -q --release --example clip_vision -- "$CANON/clip_vision.safetensors" </dev/null) || echo "no CLIP image tower: the site goes without pictures" >&2
+  fi
+  [[ -f "$CANON/clip_vision.safetensors" ]] && PICTURES=1
+fi
+
+python3 -I - "$ROOT" "$OUT" "$MODEL" "$BASE" "$ASSETS" "$HUB" "$PICTURES" <<'PY'
 import json, pathlib, shutil, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 model, base, assets, hub = sys.argv[3], sys.argv[4], pathlib.Path(sys.argv[5]), sys.argv[6]
+want_pictures = sys.argv[7] == "1"
 
 page = (root / "web/index.html").read_text()
 head = (f'<base href="{base}">\n' if base else "") + \
@@ -74,7 +90,11 @@ if (canon_dir / "atlas.json").exists():
         for f in ("canonical.json", "canonical.safetensors", "atlas.json", "atlas.safetensors"):
             shutil.copy(canon_dir / f, out / "assets/canonical" / f)
         canonical = True
-(out / "assets/manifest.json").write_text(json.dumps({"model": model, "directions": names, "persona": persona, "canonical": canonical}, indent=1))
+pictures = canonical and want_pictures
+if pictures:
+    for f in ("pictures.json", "pictures.safetensors", "clip_vision.safetensors"):
+        shutil.copy(canon_dir / f, out / "assets/canonical" / f)
+(out / "assets/manifest.json").write_text(json.dumps({"model": model, "directions": names, "persona": persona, "canonical": canonical, "pictures": pictures}, indent=1))
 
 # Demos that need nothing but the model: no files, no model switching.
 demos = []
@@ -84,6 +104,6 @@ for p in ["data/demos/surgery.repl", "data/demos/live_rules.repl", "data/demos/b
         name = f.stem.replace("browser_", "").replace("_", " ")
         demos.append({"name": name, "path": p, "lines": f.read_text().splitlines()})
 (out / "assets/demos.json").write_text(json.dumps(demos, indent=1))
-print(f"{out}: {len(names)} directions, persona {'yes' if persona else 'no'}, canonical space {'yes' if canonical else 'no'}, {len(demos)} demos")
+print(f"{out}: {len(names)} directions, persona {'yes' if persona else 'no'}, canonical space {'yes' if canonical else 'no'}, pictures {'yes' if pictures else 'no'}, {len(demos)} demos")
 PY
 du -sh "$OUT"

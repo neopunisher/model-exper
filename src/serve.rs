@@ -120,7 +120,7 @@ fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> Res
 
 /// A picture from the page, saved under out/uploads/ for `:canon picture`. Only JPEG,
 /// PNG and WebP, by their first bytes; the name is the time it arrived.
-fn save_upload(bytes: &[u8]) -> Result<String> {
+fn save_upload(bytes: &[u8], name: &str) -> Result<String> {
     let ext = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
         "jpg"
     } else if bytes.starts_with(b"\x89PNG") {
@@ -130,11 +130,43 @@ fn save_upload(bytes: &[u8]) -> Result<String> {
     } else {
         bail!("not a JPEG, PNG or WebP picture");
     };
-    std::fs::create_dir_all("out/uploads")?;
+    // Its own folder, under the name it came with (letters, digits, '-', '_' only).
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    let stem: String = stem.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(60).collect();
+    let stem = if stem.trim_matches('_').is_empty() { "picture".to_string() } else { stem };
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis();
-    let p = format!("out/uploads/{ms}.{ext}");
+    let dir = format!("out/uploads/{ms}");
+    std::fs::create_dir_all(&dir)?;
+    let p = format!("{dir}/{stem}.{ext}");
     std::fs::write(&p, bytes)?;
     Ok(p)
+}
+
+/// `name`'s value in a URL's query string, percent-decoded.
+fn query_param(path: &str, name: &str) -> Option<String> {
+    let q = path.split_once('?')?.1;
+    let v = q.split('&').find_map(|kv| kv.strip_prefix(name)?.strip_prefix('='))?;
+    let (b, mut out, mut i) = (v.as_bytes(), Vec::new(), 0);
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() => {
+                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).ok()?, 16) {
+                    Ok(x) => out.push(x),
+                    Err(_) => return None,
+                }
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 fn handle(mut stream: TcpStream, jobs: Sender<Job>) -> Result<()> {
@@ -155,14 +187,14 @@ fn handle(mut stream: TcpStream, jobs: Sender<Job>) -> Result<()> {
             }
         }
     }
-    let upload = method == "POST" && path == "/api/upload";
+    let upload = method == "POST" && path.split('?').next() == Some("/api/upload");
     if len > if upload { 16 << 20 } else { 1 << 20 } {
         bail!("request too large");
     }
     let mut bytes = vec![0u8; len];
     reader.read_exact(&mut bytes)?;
     if upload {
-        return match save_upload(&bytes) {
+        return match save_upload(&bytes, &query_param(path, "name").unwrap_or_default()) {
             Ok(p) => respond(&mut stream, "200 OK", "application/json", json!({"path": p}).to_string().as_bytes()),
             Err(e) => respond(&mut stream, "400 Bad Request", "application/json", json!({"error": format!("{e:#}")}).to_string().as_bytes()),
         };

@@ -16,6 +16,8 @@
   const assets = new URL(me.dataset.assets || "assets/", document.baseURI);
   const hub = new URL(me.dataset.hub || "https://huggingface.co/", document.baseURI).href;
   const worker = new Worker(new URL("worker.js", base), { type: "module" });
+  const hubHost = new URL(hub).host;
+  const from = hubHost === "huggingface.co" ? "Hugging Face (huggingface.co)" : hubHost;
 
   let seq = 0;
   const pending = new Map();
@@ -39,7 +41,7 @@
     #mx-veil.loading .progress { display: block; }
     #mx-veil.loading button { display: none; }
   </style><div class="box"><h2>Loading ${model.split("/")[1]}</h2>
-    <p>The model runs in this tab, on WebAssembly. Loading it fetches its weights, about 260 MB, from Hugging Face (huggingface.co), once: the browser keeps them for next time. Nothing you type is sent anywhere.</p>
+    <p>The model runs in this tab, on WebAssembly. Loading it fetches its weights, about 260 MB, from ${from}, once: the browser keeps them for next time. Nothing you type is sent anywhere.</p>
     <button type="button">Load the model</button>
     <div class="progress"><div class="bar"><i></i></div><div class="what">starting</div></div></div>`;
   const show = () => document.body.append(veil);
@@ -87,5 +89,7 @@
     next: (steps, k) => call({ type: "next", steps, k }).catch((err) => ({ t: "error", text: err.message })),
     demos: () => fetch(new URL("demos.json", assets)).then((r) => r.json()),
     stop: () => worker.postMessage({ type: "stop" }),
+    // An upload stays in the worker, under a path `:canon picture` takes.
+    upload: async (file) => ({ path: await call({ type: "put", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }) }),
   };
 })();

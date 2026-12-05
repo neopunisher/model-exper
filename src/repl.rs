@@ -218,6 +218,10 @@ pub struct Ctx {
     reply_ended: bool,
     gen_budget: Option<usize>,
     canon: Option<CanonState>,
+    /// Files handed over by a host without a filesystem (the browser's uploads), by
+    /// name; the latest few.
+    files: Vec<(String, Vec<u8>)>,
+    files_seq: usize,
 }
 
 /// Where a chunked `:gen` stands.
@@ -254,7 +258,31 @@ impl Ctx {
             reply_ended: false,
             gen_budget: None,
             canon: None,
+            files: Vec::new(),
+            files_seq: 0,
         }
+    }
+
+    /// Keep a file's bytes under a name commands can use as a path (`upload:N/NAME`),
+    /// for hosts without files. Only the latest 4 are kept.
+    pub fn put_file(&mut self, name: &str, bytes: Vec<u8>) -> String {
+        self.files_seq += 1;
+        let clean: String = name.chars().filter(|c| !c.is_control() && *c != '/' && *c != '\\').take(80).collect();
+        let path = format!("upload:{}/{}", self.files_seq, if clean.trim().is_empty() { "file" } else { clean.trim() });
+        self.files.push((path.clone(), bytes));
+        if self.files.len() > 4 {
+            self.files.remove(0);
+        }
+        path
+    }
+
+    /// A file's bytes: one handed over by [`Ctx::put_file`], or else from disk.
+    fn read_file(&self, path: &str) -> Result<Vec<u8>> {
+        if let Some((_, b)) = self.files.iter().find(|(p, _)| p == path) {
+            return Ok(b.clone());
+        }
+        ensure!(!cfg!(target_arch = "wasm32"), "no file {path} here: in the browser, pictures come from the Picture… button");
+        std::fs::read(path).with_context(|| format!("reading {path}"))
     }
 
     pub fn model_name(&self) -> &str {
@@ -1882,9 +1910,11 @@ struct CanonState {
     probes: HashMap<String, (Arc<Model>, Arc<Tok>)>,
     /// The latest `:canon embed` results, oldest first.
     inputs: Vec<Value>,
-    /// CLIP and its map into the space, for `:canon picture` (loaded on first use).
-    #[cfg(not(target_arch = "wasm32"))]
-    clip: Option<(crate::vision::Clip, crate::vision::PictureMap)>,
+    /// CLIP's image tower and its map into the space, for `:canon picture` (natively
+    /// loaded on first use; the browser's host hands them over with [`set_pictures`]).
+    clip: Option<(crate::vision::ClipVision, crate::vision::PictureMap)>,
+    /// The host can supply them on request (the browser fetches CLIP on the first picture).
+    pictures_offered: bool,
 }
 
 fn canon_load(dir: &Path) -> Result<CanonState> {
@@ -1900,8 +1930,8 @@ fn canon_load(dir: &Path) -> Result<CanonState> {
         atlas: None,
         probes: HashMap::new(),
         inputs: Vec::new(),
-        #[cfg(not(target_arch = "wasm32"))]
         clip: None,
+        pictures_offered: false,
     };
     cs.atlas = match Atlas::load(dir) {
         Ok(a) if a.dim == cs.space.dim && a.entries.len() <= cs.facts.len() => Some(a),
@@ -1923,9 +1953,28 @@ pub fn set_canonical(c: &mut Ctx, space: Canonical, atlas: Atlas) {
         atlas: Some(atlas),
         probes: HashMap::new(),
         inputs: Vec::new(),
-        #[cfg(not(target_arch = "wasm32"))]
         clip: None,
+        pictures_offered: false,
     });
+}
+
+/// Say the host can supply CLIP for pictures (it fetches it when a picture is placed).
+pub fn offer_pictures(c: &mut Ctx) {
+    if let Some(cs) = c.canon.as_mut() {
+        cs.pictures_offered = true;
+    }
+}
+
+/// Whether `:canon picture` can run without the host supplying CLIP first.
+pub fn pictures_loaded(c: &Ctx) -> bool {
+    c.canon.as_ref().is_some_and(|cs| cs.clip.is_some())
+}
+
+/// CLIP's image tower and the picture map, from a host without files.
+pub fn set_pictures(c: &mut Ctx, clip: crate::vision::ClipVision, map: crate::vision::PictureMap) -> Result<()> {
+    let cs = c.canon.as_mut().context("load the canonical space first")?;
+    cs.clip = Some((clip, map));
+    Ok(())
 }
 
 /// Place every fact from the models' cached keys, and save the result next to the space.
@@ -2194,7 +2243,8 @@ fn canon_state(c: &Ctx) -> Value {
         "probes": cs.probes.keys().collect::<Vec<_>>(),
         "inputs": cs.inputs,
         "swap": !cs.dir.starts_with("(bundled)"),
-        "pictures": !cfg!(target_arch = "wasm32") && cs.dir.join("pictures.json").exists(),
+        "pictures": cs.clip.is_some() || cs.pictures_offered || (!cfg!(target_arch = "wasm32") && cs.dir.join("pictures.json").exists()),
+        "pictures_loaded": cs.clip.is_some(),
     })
 }
 
@@ -2356,7 +2406,6 @@ fn canon_embed(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
 }
 
 /// `:canon picture [rel=RELATION] PATH`: a picture into the space through CLIP.
-#[cfg(not(target_arch = "wasm32"))]
 fn canon_picture(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
     let mut rest = args.trim();
     let mut rel: Option<String> = None;
@@ -2367,16 +2416,21 @@ fn canon_picture(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
         rest = r.trim();
     }
     ensure!(!rest.is_empty(), ":canon picture [rel=RELATION] PATH");
-    let path = PathBuf::from(rest);
-    let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+    let path = rest.to_string();
+    let bytes = c.read_file(&path)?;
     let model_name = c.model_name.clone();
     let cs = c.canon.as_mut().unwrap();
     let atlas = cs.atlas.clone().context("no map of known subjects for this space")?;
     if cs.clip.is_none() {
-        let pm = crate::vision::PictureMap::load(&cs.dir)
-            .with_context(|| format!("no picture map in {} (examples/canonical_pictures.rs fits it)", cs.dir.display()))?;
-        outln!("loading CLIP ({}) for pictures", crate::vision::CLIP_REPO);
-        cs.clip = Some((crate::vision::Clip::open(s.model().device())?, pm));
+        #[cfg(target_arch = "wasm32")]
+        bail!("CLIP is not loaded yet: the page fetches it for the first picture");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let pm = crate::vision::PictureMap::load(&cs.dir)
+                .with_context(|| format!("no picture map in {} (examples/canonical_pictures.rs fits it)", cs.dir.display()))?;
+            outln!("loading CLIP's image tower ({}) for pictures", crate::vision::CLIP_REPO);
+            cs.clip = Some((crate::vision::ClipVision::open(s.model().device())?, pm));
+        }
     }
     let (clip, pm) = cs.clip.as_ref().unwrap();
     let e = clip.image(&bytes)?;
@@ -2390,7 +2444,7 @@ fn canon_picture(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
             json!({"relation": e.relation, "subject": e.subject, "answer": e.answers[0], "cos": (cos * 1000.0).round() / 1000.0, "i": j})
         })
         .collect();
-    let name = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+    let name = path.rsplit(['/', '\\']).next().unwrap_or("").to_string();
     outln!("{name} through CLIP: nearest {}", nn.iter().take(5).map(|v| format!("{} ({}) {:.2}", v["subject"].as_str().unwrap_or(""), v["relation"].as_str().unwrap_or("").replace('_', " "), v["cos"].as_f64().unwrap_or(0.0))).collect::<Vec<_>>().join(" · "));
     let rel = rel.or_else(|| nn.first().and_then(|v| v["relation"].as_str()).map(String::from));
 
@@ -2414,7 +2468,7 @@ fn canon_picture(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
         ask = json!({"recipient": vb.name, "prompt": x.prompt, "prompt_subject": x.subject, "prompt_answer": x.answers[0],
             "near_subject": y.subject, "near_answer": y.answers[0], "rows": rows});
     }
-    let v = json!({"t": "canon_embed", "kind": "picture", "text": name, "path": path.display().to_string(), "relation": rel, "auto": false,
+    let v = json!({"t": "canon_embed", "kind": "picture", "text": name, "path": path, "relation": rel, "auto": false,
         "prompt": format!("CLIP {}", crate::vision::CLIP_REPO), "points": [{"model": "picture", "xyz": xyz.map(|x| (x * 1000.0).round() / 1000.0), "nearest": nn, "in_relation": Value::Null}],
         "pairs": [], "ask": ask, "baseline": {"same": atlas.agree_same, "other": atlas.agree_other}});
     cs.inputs.push(v.clone());
@@ -2425,7 +2479,3 @@ fn canon_picture(s: &mut Session, c: &mut Ctx, args: &str) -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_arch = "wasm32")]
-fn canon_picture(_s: &mut Session, _c: &mut Ctx, _args: &str) -> Result<()> {
-    bail!("pictures need CLIP, which this build leaves out")
-}

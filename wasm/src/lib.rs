@@ -85,6 +85,30 @@ impl Playground {
         Ok(())
     }
 
+    /// Say CLIP can be fetched for pictures (the page then offers Picture…).
+    pub fn offer_pictures(&mut self) {
+        repl::offer_pictures(&mut self.c);
+    }
+
+    /// Whether CLIP is loaded for `:canon picture`.
+    pub fn pictures_loaded(&self) -> bool {
+        repl::pictures_loaded(&self.c)
+    }
+
+    /// CLIP's image tower (clip_vision.safetensors, f16) and the picture map
+    /// (pictures.json's text, pictures.safetensors), for `:canon picture`.
+    pub fn set_pictures(&mut self, json: &str, safetensors: &[u8], clip: Vec<u8>) -> Result<(), JsError> {
+        let map = model_exper::vision::PictureMap::from_bytes(json, safetensors).map_err(js_err)?;
+        let clip = model_exper::vision::ClipVision::from_bytes(clip, &Device::Cpu).map_err(js_err)?;
+        repl::set_pictures(&mut self.c, clip, map).map_err(js_err)
+    }
+
+    /// Keep an uploaded file's bytes; returns the path commands use for it
+    /// (`:canon picture upload:1/cat.jpg`).
+    pub fn put_file(&mut self, name: &str, bytes: Vec<u8>) -> String {
+        self.c.put_file(name, bytes)
+    }
+
     /// Run one REPL line. Returns true if it started a `:gen` that is not finished.
     pub fn exec(&mut self, line: &str, on_event: &js_sys::Function) -> bool {
         route(on_event);

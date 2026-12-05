@@ -18,16 +18,25 @@
 //! re-expressed as a key the language models can read. It does not go through any
 //! language model's own vision; they have none.
 //!
-//! CLIP's files are read from the Hugging Face cache and never downloaded here:
-//! `hf download openai/clip-vit-base-patch32 model.safetensors tokenizer.json`.
+//! Natively, CLIP's files are read from the Hugging Face cache and never downloaded
+//! here: `hf download openai/clip-vit-base-patch32 model.safetensors tokenizer.json`.
+//! Pictures need only the image tower ([`ClipVision`], 88M of CLIP's 151M parameters):
+//! the kernel route compares a picture with the names' embeddings saved in the picture
+//! map. [`export_vision`] writes that tower alone in f16 (about 175 MB) for the browser
+//! build, which loads it with [`ClipVision::from_bytes`].
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
 use candle_core::{DType, Device, Tensor};
 use candle_nn::VarBuilder;
-use candle_transformers::models::clip::{ClipConfig, ClipModel, div_l2_norm};
+use candle_transformers::models::clip::div_l2_norm;
+use candle_transformers::models::clip::vision_model::{ClipVisionConfig, ClipVisionTransformer};
+#[cfg(not(target_arch = "wasm32"))]
+use candle_transformers::models::clip::{ClipConfig, ClipModel};
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +47,7 @@ const MEAN: [f32; 3] = [0.481_454_66, 0.457_827_5, 0.408_210_73];
 const STD: [f32; 3] = [0.268_629_54, 0.261_302_6, 0.275_777_1];
 
 /// A file of a model in the Hugging Face cache, from whichever snapshot has it.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn cached(repo: &str, file: &str) -> Option<PathBuf> {
     let home = std::env::var("HF_HOME").map(PathBuf::from).unwrap_or_else(|_| {
         PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".cache/huggingface")
@@ -48,12 +58,15 @@ pub fn cached(repo: &str, file: &str) -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(file)).find(|p| p.exists())
 }
 
+/// CLIP with both towers, for text and pictures (native only: the fit needs text).
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Clip {
     model: ClipModel,
     tok: tokenizers::Tokenizer,
     device: Device,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Clip {
     /// CLIP ViT-B/32 from the Hugging Face cache, in f32.
     pub fn open(device: &Device) -> Result<Clip> {
@@ -88,21 +101,83 @@ impl Clip {
     }
 }
 
+/// CLIP's image tower and its projection: a picture's unit-length CLIP embedding.
+pub struct ClipVision {
+    vision: ClipVisionTransformer,
+    projection: candle_nn::Linear,
+    size: usize,
+    device: Device,
+}
+
+impl ClipVision {
+    /// From any weights holding `vision_model.*` and `visual_projection.weight`.
+    pub fn new(vb: VarBuilder, c: &ClipVisionConfig) -> Result<ClipVision> {
+        let vision = ClipVisionTransformer::new(vb.pp("vision_model"), c)?;
+        let projection = candle_nn::linear_no_bias(c.embed_dim, c.projection_dim, vb.pp("visual_projection"))?;
+        Ok(ClipVision { vision, projection, size: c.image_size, device: vb.device().clone() })
+    }
+
+    /// ViT-B/32's image tower from the Hugging Face cache, in f32.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open(device: &Device) -> Result<ClipVision> {
+        let weights = cached(CLIP_REPO, "model.safetensors")
+            .with_context(|| format!("{CLIP_REPO} is not in the Hugging Face cache: hf download {CLIP_REPO} model.safetensors"))?;
+        // SAFETY: the weights file is not modified while mapped.
+        let vb = unsafe { VarBuilder::from_mmaped_safetensors(&[weights], DType::F32, device)? };
+        ClipVision::new(vb, &ClipVisionConfig::vit_base_patch32())
+    }
+
+    /// ViT-B/32's image tower from a safetensors file's bytes (any float type; run in f32).
+    pub fn from_bytes(safetensors: Vec<u8>, device: &Device) -> Result<ClipVision> {
+        let vb = VarBuilder::from_buffered_safetensors(safetensors, DType::F32, device)?;
+        ClipVision::new(vb, &ClipVisionConfig::vit_base_patch32())
+    }
+
+    /// The unit-length CLIP embedding of an image file's bytes (JPEG, PNG or WebP).
+    pub fn image(&self, bytes: &[u8]) -> Result<Vec<f32>> {
+        let px = pixels_at(bytes, self.size)?;
+        let t = Tensor::from_vec(px, (1, 3, self.size, self.size), &self.device)?;
+        let e = t.apply(&self.vision)?.apply(&self.projection)?;
+        Ok(div_l2_norm(&e)?.squeeze(0)?.to_vec1::<f32>()?)
+    }
+}
+
+/// Write CLIP's image tower alone, in f16, from the full f32 weights at `src` to `dst`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn export_vision(src: &Path, dst: &Path) -> Result<usize> {
+    let all = candle_core::safetensors::load(src, &Device::Cpu)?;
+    let keep: HashMap<String, Tensor> = all
+        .into_iter()
+        .filter(|(k, _)| k.starts_with("vision_model.") || k.starts_with("visual_projection."))
+        .filter(|(k, _)| !k.ends_with("position_ids"))
+        .map(|(k, t)| Ok((k, if t.dtype().is_float() { t.to_dtype(DType::F16)? } else { t })))
+        .collect::<Result<_>>()?;
+    ensure!(keep.contains_key("visual_projection.weight"), "{} has no CLIP image tower", src.display());
+    candle_core::safetensors::save(&keep, dst)?;
+    Ok(keep.len())
+}
+
 /// CLIP's preprocessing: shorter side to 224 (bicubic), centre crop, normalise; (3, 224, 224).
 pub fn pixels(bytes: &[u8]) -> Result<Vec<f32>> {
+    pixels_at(bytes, 224)
+}
+
+/// [`pixels`] at another square size `n` (shorter side to n, centre crop).
+pub fn pixels_at(bytes: &[u8], n: usize) -> Result<Vec<f32>> {
+    let n32 = n as u32;
     let img = image::load_from_memory(bytes).context("not an image this build can read (JPEG, PNG or WebP)")?.to_rgb8();
     let (w, h) = img.dimensions();
     ensure!(w > 0 && h > 0, "empty image");
-    let s = 224.0 / w.min(h) as f32;
-    let (nw, nh) = (((w as f32 * s).round() as u32).max(224), ((h as f32 * s).round() as u32).max(224));
+    let s = n as f32 / w.min(h) as f32;
+    let (nw, nh) = (((w as f32 * s).round() as u32).max(n32), ((h as f32 * s).round() as u32).max(n32));
     let img = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::CatmullRom);
-    let (x0, y0) = ((nw - 224) / 2, (nh - 224) / 2);
-    let mut out = vec![0f32; 3 * 224 * 224];
-    for y in 0..224 {
-        for x in 0..224 {
+    let (x0, y0) = ((nw - n32) / 2, (nh - n32) / 2);
+    let mut out = vec![0f32; 3 * n * n];
+    for y in 0..n32 {
+        for x in 0..n32 {
             let p = img.get_pixel(x0 + x, y0 + y);
             for c in 0..3 {
-                out[c * 224 * 224 + (y * 224 + x) as usize] = (p[c] as f32 / 255.0 - MEAN[c]) / STD[c];
+                out[c * n * n + (y * n32 + x) as usize] = (p[c] as f32 / 255.0 - MEAN[c]) / STD[c];
             }
         }
     }
@@ -211,8 +286,13 @@ impl PictureMap {
 
     pub fn load(dir: impl AsRef<Path>) -> Result<PictureMap> {
         let dir = dir.as_ref();
-        let meta: Meta = serde_json::from_str(&std::fs::read_to_string(dir.join("pictures.json"))?)?;
-        let t = candle_core::safetensors::load(dir.join("pictures.safetensors"), &Device::Cpu)?;
+        PictureMap::from_bytes(&std::fs::read_to_string(dir.join("pictures.json"))?, &std::fs::read(dir.join("pictures.safetensors"))?)
+    }
+
+    /// From `pictures.json`'s text and `pictures.safetensors`' bytes (hosts without files).
+    pub fn from_bytes(json: &str, safetensors: &[u8]) -> Result<PictureMap> {
+        let meta: Meta = serde_json::from_str(json)?;
+        let t = candle_core::safetensors::load_buffer(safetensors, &Device::Cpu)?;
         let get = |k: &str| -> Result<Vec<Vec<f32>>> { Ok(t.get(k).with_context(|| format!("pictures: no {k}"))?.to_vec2::<f32>()?) };
         let r = get("r")?;
         let row = |k: &str| -> Result<DVector<f64>> { Ok(DVector::from_vec(get(k)?.remove(0).into_iter().map(f64::from).collect())) };

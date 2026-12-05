@@ -246,6 +246,7 @@ label.check { display: inline-flex; gap: 5px; align-items: center; font-size: 12
         <button class="primary" id="cmap-go">Place it</button>
         <button type="button" id="cmap-pic" hidden title="a JPEG, PNG or WebP: CLIP reads it, and a map fitted on the known subjects' names carries it into the space">Picture…</button>
         <input type="file" id="cmap-file" accept="image/jpeg,image/png,image/webp" hidden>
+        <span class="hint" id="cmap-pic-note" hidden>the first picture fetches CLIP's image tower, about 170 MB, once</span>
         <button type="button" id="cmap-clear">Clear</button>
       </form>
       <div class="row small" style="margin-top:6px"><span>models</span><span id="cmap-models" class="row"></span></div>
@@ -345,6 +346,7 @@ const api = window.MX_API || {
   next: (steps, k) => fetch(`/api/next?steps=${steps}&k=${k}`).then((r) => r.json()),
   demos: () => fetch("/api/demos").then((r) => r.json()),
   stop: () => fetch("/api/stop", { method: "POST" }),
+  upload: (file) => fetch(`/api/upload?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file }).then((r) => r.json()),
 };
 async function run(line) {
   busy = true; setStatus(`running ${line}`);
@@ -372,6 +374,7 @@ function onEvent(ev, entry, isGen) {
       appendLiveChip(ev); schedule(); break;
     case "state": applyState(ev, isGen); break;
     case "canon_atlas": cAtlas = ev; renderCanonMap(); break;
+    case "progress": setStatus(ev.total ? `${ev.label}: ${(ev.loaded / 1048576).toFixed(0)} of ${(ev.total / 1048576).toFixed(0)} MB` : ev.label); break;
   }
 }
 
@@ -1104,7 +1107,8 @@ function renderCanonMap() {
   card.hidden = !(c && c.loaded && c.atlas);
   if (card.hidden) return;
   if (!cAtlas && !cAsked && !busy) { cAsked = true; setTimeout(() => run(":canon map"), 0); }
-  $("cmap-pic").hidden = !c.pictures || api.browser;
+  $("cmap-pic").hidden = !c.pictures;
+  $("cmap-pic-note").hidden = !(c.pictures && api.browser && !c.pictures_loaded);
   const key = `${c.dir}|${st.model}|${c.views.map((v) => v.name).join(",")}|${cAtlas ? cAtlas.relations.length : 0}`;
   if (cKey !== key) {
     cKey = key;
@@ -1241,7 +1245,7 @@ $("cmap-pic").onclick = () => !busy && $("cmap-file").click();
 $("cmap-file").onchange = async () => {
   const f = $("cmap-file").files[0]; $("cmap-file").value = "";
   if (!f || busy) return;
-  const res = await fetch("/api/upload", { method: "POST", body: f }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
+  const res = await api.upload(f).catch((e) => ({ error: String(e?.message || e) }));
   if (res.error) { note(`upload: ${res.error}`); return; }
   thumbs.set(res.path, URL.createObjectURL(f));
   const rel = $("cmap-rel").value;

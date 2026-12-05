@@ -1,5 +1,7 @@
 //! The map of the canonical space (atlas), reading a typed text's key, `:canon embed`
-//! through the REPL, and the picture map's maths (no CLIP weights needed).
+//! through the REPL, the picture map's maths, and `:canon picture` the way the browser
+//! runs it (a tiny made-up CLIP; no weights needed). One test compares the f16 image
+//! tower the browser loads with full CLIP, if CLIP is in the Hugging Face cache.
 
 mod common;
 
@@ -12,7 +14,12 @@ use model_exper::align::{self, Fact};
 use model_exper::atlas::{self, Atlas};
 use model_exper::canonical::{self, Canonical};
 use model_exper::repl::{self, Ctx};
-use model_exper::vision::{self, PictureMap};
+use candle_core::{DType, Device, Shape, Tensor};
+use candle_nn::VarBuilder;
+use candle_nn::var_builder::SimpleBackend;
+use candle_transformers::models::clip::text_model::Activation;
+use candle_transformers::models::clip::vision_model::ClipVisionConfig;
+use model_exper::vision::{self, ClipVision, PictureMap};
 use model_exper::{Hook, Session};
 use nalgebra::{DMatrix, DVector};
 use serde_json::Value;
@@ -97,13 +104,11 @@ fn key_is_the_residual_at_the_last_subject_token() {
     assert!(err < 1e-4, "off by {err}");
 }
 
-#[test]
-fn canon_embed_through_the_repl() {
-    // A space with the tiny model as one view (its real keys) and a rotated copy as
-    // another, loaded the way the browser build loads it.
-    let (m, tok) = (tiny(), byte_tok());
+/// A space with the tiny model as one view (its real keys) and a rotated copy as
+/// another, and its atlas.
+fn tiny_space(m: &model_exper::Model, tok: &model_exper::Tok) -> (Canonical, Atlas) {
     let f = facts();
-    let k0: Vec<Vec<f32>> = f.iter().map(|x| atlas::key(&m, &tok, &x.prefix, 1).unwrap()).collect();
+    let k0: Vec<Vec<f32>> = f.iter().map(|x| atlas::key(m, tok, &x.prefix, 1).unwrap()).collect();
     let d = k0[0].len();
     let q = align::haar(d + 3, d, 8);
     let k1: Vec<Vec<f32>> = k0.iter().map(|k| (&q * DVector::from_iterator(d, k.iter().map(|&x| x as f64))).iter().map(|&x| x as f32).collect()).collect();
@@ -111,6 +116,14 @@ fn canon_embed_through_the_repl() {
     let mut space = canonical::fit(&["tiny".into(), "copy".into()], &[1, 1], &[cols(&k0), cols(&k1)], &[vec![true; f.len()], vec![true; f.len()]], 6, 200).unwrap();
     space.views[0].repo = "test/tiny".into();
     let a = Atlas::build(&space, &f, &[("tiny", &k0), ("copy", &k1)]).unwrap();
+    (space, a)
+}
+
+#[test]
+fn canon_embed_through_the_repl() {
+    // A space loaded the way the browser build loads it.
+    let (m, tok) = (tiny(), byte_tok());
+    let (space, a) = tiny_space(&m, &tok);
 
     let mut s = Session::new(Arc::new(m));
     let mut c = Ctx::new(tok, "test/tiny", false);
@@ -182,4 +195,120 @@ fn clip_preprocessing() {
     assert!((at(0, 2, 100) - (1.0 - 0.481_454_66) / 0.268_629_54).abs() < 1e-3);
     assert!((at(2, 221, 100) - (1.0 - 0.408_210_73) / 0.275_777_1).abs() < 1e-3);
     assert!(vision::pixels(b"not an image").is_err());
+}
+
+/// Made-up weights for any tensor a model asks for: small, fixed, different per name.
+struct Pattern;
+
+impl SimpleBackend for Pattern {
+    fn get(&self, shape: Shape, name: &str, _: candle_nn::Init, dtype: DType, dev: &Device) -> candle_core::Result<Tensor> {
+        let seed = name.bytes().fold(7u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64));
+        let v: Vec<f32> = (0..shape.elem_count()).map(|i| ((i as u64).wrapping_mul(2_654_435_761).wrapping_add(seed) % 1000) as f32 / 5000.0 - 0.1).collect();
+        Tensor::from_vec(v, shape, dev)?.to_dtype(dtype)
+    }
+    fn get_unchecked(&self, name: &str, _: DType, _: &Device) -> candle_core::Result<Tensor> {
+        Err(candle_core::Error::Msg(format!("no shape for {name}")))
+    }
+    fn contains_tensor(&self, _: &str) -> bool {
+        true
+    }
+}
+
+fn png(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb(f(x, y)));
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+    out
+}
+
+#[test]
+fn canon_picture_from_an_upload() {
+    // The browser's way: the space from bytes, CLIP handed over, the picture as an upload.
+    let (m, tok) = (tiny(), byte_tok());
+    let (space, a) = tiny_space(&m, &tok);
+    let cfg = ClipVisionConfig {
+        embed_dim: 16,
+        activation: Activation::QuickGelu,
+        intermediate_size: 32,
+        num_hidden_layers: 1,
+        num_attention_heads: 2,
+        projection_dim: 8,
+        num_channels: 3,
+        image_size: 64,
+        patch_size: 32,
+    };
+    let clip = ClipVision::new(VarBuilder::from_backend(Box::new(Pattern), DType::F32, Device::Cpu), &cfg).unwrap();
+    let pic = png(90, 70, |x, y| [(x * 2) as u8, (y * 3) as u8, 128]);
+    let e = clip.image(&pic).unwrap();
+    assert_eq!(e.len(), 8);
+    assert!((e.iter().map(|x| x * x).sum::<f32>() - 1.0).abs() < 1e-4, "unit length");
+    // Names' CLIP embeddings: the picture's own embedding is the 5th subject's name, so the
+    // kernel, made sharp, puts the picture on that subject.
+    let n = a.entries.len();
+    let mut texts = DMatrix::from_fn(8, n, |i, j| ((i * 3 + j * 7) as f64 * 0.61).sin());
+    texts.set_column(4, &DVector::from_iterator(8, e.iter().map(|&x| x as f64)));
+    let texts = DMatrix::from_columns(&texts.column_iter().map(|c| c.normalize()).collect::<Vec<_>>());
+    let mut pm = PictureMap::fit(&texts, &a.points, 0.1);
+    pm.tau = 1000.0;
+
+    let mut s = Session::new(Arc::new(m));
+    let mut c = Ctx::new(tok, "test/tiny", false);
+    repl::set_canonical(&mut c, space, a.clone());
+    let state = |c: &Ctx, s: &Session| repl::state(s, c).unwrap()["canon"].clone();
+    assert_eq!(state(&c, &s)["pictures"], false);
+    repl::offer_pictures(&mut c);
+    assert_eq!(state(&c, &s)["pictures"], true);
+    assert_eq!(state(&c, &s)["pictures_loaded"], false);
+    let path = c.put_file("my cat.png", pic);
+    assert_eq!(path, "upload:1/my cat.png");
+    // Without CLIP handed over, the browser build refuses; natively it would load CLIP
+    // from the cache, so only check the order of things here.
+    repl::set_pictures(&mut c, clip, pm).unwrap();
+    assert!(repl::pictures_loaded(&c));
+
+    let events: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let sink = events.clone();
+    repl::set_sink(Some(Box::new(move |ev| sink.borrow_mut().push(ev))));
+    repl::exec(&mut s, &mut c, &format!(":canon picture {path}")).unwrap();
+    let missing = repl::exec(&mut s, &mut c, ":canon picture upload:9/gone.png");
+    repl::set_sink(None);
+    assert!(missing.is_err() || events.borrow().iter().any(|e| e["t"] == "error"));
+
+    let ev = events.borrow().iter().find(|e| e["t"] == "canon_embed").cloned().expect("a picture event");
+    assert_eq!(ev["kind"], "picture");
+    assert_eq!(ev["text"], "my cat.png");
+    assert_eq!(ev["path"], path.as_str());
+    let p = &ev["points"][0];
+    assert_eq!(p["model"], "picture");
+    assert_eq!(p["nearest"][0]["subject"], a.entries[4].subject.as_str());
+    // The running model answered another subject's prompt with the picture's key.
+    assert_eq!(ev["ask"]["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(ev["ask"]["near_subject"], a.entries[4].subject.as_str());
+}
+
+#[test]
+fn uploads_keep_the_latest_few() {
+    let mut c = Ctx::new(byte_tok(), "test/tiny", false);
+    let paths: Vec<String> = (0..6).map(|i| c.put_file(&format!("a/b{i}.png"), vec![i])).collect();
+    assert_eq!(paths[0], "upload:1/ab0.png", "no path separators from the name");
+    assert_eq!(c.put_file("", vec![]), "upload:7/file");
+}
+
+#[test]
+fn clip_vision_f16_matches_full_clip() {
+    // The f16 image tower the browser loads gives the embedding full f32 CLIP gives.
+    let Some(src) = vision::cached(vision::CLIP_REPO, "model.safetensors") else {
+        eprintln!("skipped: {} is not in the Hugging Face cache", vision::CLIP_REPO);
+        return;
+    };
+    let dst = std::env::temp_dir().join(format!("clip-vision-test-{}.safetensors", std::process::id()));
+    vision::export_vision(&src, &dst).unwrap();
+    let small = std::fs::read(&dst).unwrap();
+    std::fs::remove_file(&dst).ok();
+    assert!(small.len() < 200 << 20, "{} bytes", small.len());
+    let pic = png(300, 200, |x, y| [(x % 251) as u8, (y * 5 % 256) as u8, ((x + y) % 200) as u8]);
+    let half = ClipVision::from_bytes(small, &Device::Cpu).unwrap().image(&pic).unwrap();
+    let full = vision::Clip::open(&Device::Cpu).unwrap().image(&pic).unwrap();
+    let cos: f32 = half.iter().zip(&full).map(|(a, b)| a * b).sum();
+    assert!(cos > 0.999, "cosine {cos}");
 }
